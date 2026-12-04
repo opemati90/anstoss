@@ -426,6 +426,10 @@ export type E2EApiResponse =
     }
 
 const CLUB_ID = 'club-e2e-sv-albatros'
+const e2eMatchReports: Record<
+  string,
+  { stats: Record<string, { goals: number; assists: number }>; votes: Record<string, string> }
+> = {}
 const TEAM_ID = 'team-e2e-senior-1'
 
 // Mutable in-memory team structure for the Team Management e2e flow, so
@@ -5728,6 +5732,62 @@ export function handleE2EApiRequest(
       }
     }
     return { handled: true, ok: true, status: 204 }
+  }
+
+  // After the match (goals, assists, Man of the Match) for any match event.
+  const matchReport = pathname.match(
+    new RegExp(`^/clubs/${CLUB_ID}/events/([^/]+)/match-report(?:/(me|motm|players/([^/]+)))?$`),
+  )
+  if (matchReport) {
+    const [, eventId, action, playerId] = matchReport
+    const body = (options.body ?? {}) as Record<string, unknown>
+    const me = currentSession.user.id
+    const players = [
+      { userId: 'user-player-12', name: 'David Köhler', jerseyNumber: 9 },
+      { userId: 'user-player-8', name: 'Paul Schäfer', jerseyNumber: 10 },
+      { userId: 'user-player-1', name: 'Julian Becker', jerseyNumber: 1 },
+      { userId: 'user-player-2', name: 'Tim Weber', jerseyNumber: 2 },
+      { userId: 'user-player-3', name: 'Lukas Hoffmann', jerseyNumber: 5 },
+    ]
+    const store = (e2eMatchReports[eventId] ??= {
+      stats: { 'user-player-12': { goals: 2, assists: 0 }, 'user-player-8': { goals: 0, assists: 2 } },
+      votes: { 'user-player-2': 'user-player-12', 'user-player-3': 'user-player-8' },
+    })
+    const isPlayer = players.some((p) => p.userId === me)
+    const canEditAll = currentSession.scenario === 'club-admin' || currentSession.scenario === 'coach'
+    if (method === 'PUT' && action === 'me' && isPlayer) store.stats[me] = body as unknown as { goals: number; assists: number }
+    if (method === 'PUT' && action?.startsWith('players/') && playerId && canEditAll) {
+      store.stats[playerId] = body as unknown as { goals: number; assists: number }
+    }
+    if (method === 'POST' && action === 'motm') {
+      store.votes[me] = String(body.playerUserId)
+    }
+    const opensAt = new Date(Date.now() - 20 * 3_600_000)
+    const closesAt = new Date(Date.now() + 28 * 3_600_000)
+    const tallies = Object.values(store.votes)
+    return {
+      handled: true,
+      ok: true,
+      status: 200,
+      body: {
+        eventId,
+        opensAt: opensAt.toISOString(),
+        closesAt: closesAt.toISOString(),
+        isOpen: true,
+        canReportOwn: isPlayer,
+        canEditAll,
+        canVote: true,
+        myUserId: isPlayer ? me : null,
+        myVote: store.votes[me] ?? null,
+        totalVotes: tallies.length,
+        players: players.map((p) => ({
+          ...p,
+          goals: store.stats[p.userId]?.goals ?? 0,
+          assists: store.stats[p.userId]?.assists ?? 0,
+          motmVotes: tallies.filter((id) => id === p.userId).length,
+        })),
+      },
+    }
   }
 
   // Safety net: when an E2E session is active, never fall through to a

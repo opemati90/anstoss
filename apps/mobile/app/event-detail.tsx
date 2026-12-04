@@ -40,6 +40,7 @@ import {
   useHeroText,
 } from '../src/components/events/EventHeaderCard'
 import { ResponsesPanel } from '../src/components/events/ResponsesPanel'
+import { MatchReportPanel } from '../src/components/events/MatchReportPanel'
 import {
   RsvpControl,
   type AbsenceDetail,
@@ -597,6 +598,10 @@ export default function EventDetailScreen() {
               canManage && started && !cancelled ? () => setAttendanceOpen(true) : null
             }
           />
+
+          {event.type === 'MATCH' && started && !cancelled && clubId ? (
+            <MatchReportPanel clubId={clubId} eventId={event.id} locale={locale} />
+          ) : null}
 
           {/* Below the design's list: Kader nomination (matches) and Fahrten. */}
           {(showSquad && clubId) || (showRides && clubId) ? (

@@ -34,6 +34,7 @@ import { OnboardingModule } from './onboarding/onboarding.module'
 import { TranslationModule } from './translation/translation.module'
 import { LiveModule } from './live/live.module'
 import { MotmModule } from './motm/motm.module'
+import { MatchReportModule } from './match-report/match-report.module'
 import { MediaModule } from './media/media.module'
 import { CacheModule } from './cache/cache.module'
 import { ModerationModule } from './moderation/moderation.module'
@@ -85,6 +86,7 @@ import { SupportModule } from './support/support.module'
     TranslationModule,
     LiveModule,
     MotmModule,
+    MatchReportModule,
     ActingModule,
     StudioModule,
     MediaModule,
