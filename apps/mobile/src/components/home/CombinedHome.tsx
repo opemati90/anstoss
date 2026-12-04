@@ -6,7 +6,7 @@ import { RSVP, type EventFeedItem } from '@anstoss/shared'
 import { api, ApiError } from '../../api/client'
 import { useAdminInbox } from '../admin/useAdminInbox'
 import { Button, Icon, PressableScale, Text } from '../ui'
-import { useClubColors, useIsDark } from '../../context/ClubThemeContext'
+import { useClubColors } from '../../context/ClubThemeContext'
 import { RADIUS_FULL, SPACING_MD, SPACING_XL, SPACING_XS, SPACING_XXS, space } from '../../theme/tokens'
 import { Haptics } from '../../utils/haptics'
 import type { AbsenceDetail, RsvpStatus } from '../events/RsvpControl'
@@ -226,6 +226,9 @@ export function CombinedHome({ clubId, teamId, hats, onRefreshStateChange }: Com
               canRemind={openCount > 0 && nudgedCount == null}
               loading={nudging}
               onRemind={() => void remind()}
+              onOpen={() =>
+                router.push({ pathname: '/event-detail', params: { eventId: nextMatch.id } } as never)
+              }
             />
             {coaches ? (
               <HomeRow
@@ -356,16 +359,32 @@ function CombinedHero({
           />
         </View>
       ) : null}
-      <View style={styles.block} accessible accessibilityLabel={teamLine}>
+      <PressableScale
+        onPress={() => router.push({ pathname: '/event-detail', params: { eventId: event.id } } as never)}
+        accessibilityRole="button"
+        accessibilityLabel={`${t('homeHub.player.viewResponses', { defaultValue: "Who's coming? View responses" })}. ${teamLine}`}
+        haptic="tapLight"
+        style={styles.block}
+        testID="combined-hero-responses"
+      >
         <View style={[styles.bar, segments.length === 0 && { backgroundColor: hero.tint(0.16) }]}>
           {segments.map((segment) => (
             <View key={segment.key} style={{ flex: segment.flex, backgroundColor: segment.color }} />
           ))}
         </View>
-        <Text variant="footnote" style={{ color: hero.muted }}>
-          {teamLine}
-        </Text>
-      </View>
+        <View style={styles.responsesLink}>
+          <Icon name="person.2" size={18} color={hero.fg} />
+          <View style={styles.flex}>
+            <Text variant="footnote" weight="semibold" style={{ color: hero.fg }}>
+              {t('rsvp.whosComing')}
+            </Text>
+            <Text variant="footnote" style={{ color: hero.muted }}>
+              {teamLine}
+            </Text>
+          </View>
+          <Icon name="chevron.right" size={14} color={hero.fg} />
+        </View>
+      </PressableScale>
     </HeroSurface>
   )
 }
@@ -375,17 +394,26 @@ function NudgeRow({
   canRemind,
   loading,
   onRemind,
+  onOpen,
 }: {
   title: string
   canRemind: boolean
   loading: boolean
   onRemind: () => void
+  /** Opens the match, where the list of replies is. */
+  onOpen: () => void
 }) {
   const c = useClubColors()
-  const isDark = useIsDark()
   const { t } = useTranslation()
   return (
-    <View style={styles.nudgeRow}>
+    <PressableScale
+      onPress={onOpen}
+      accessibilityRole="button"
+      accessibilityLabel={title}
+      haptic="tapLight"
+      style={styles.nudgeRow}
+      testID="combined-replies"
+    >
       <View style={[styles.well, { backgroundColor: c.surfaceMuted }]}>
         <Icon name="bubble" size={18} color={c.textPrimary} />
       </View>
@@ -402,9 +430,9 @@ function NudgeRow({
           testID="combined-remind"
         />
       ) : (
-        <Icon name="checkmark" size={20} color={isDark ? c.accent : c.primary} />
+        <Icon name="chevron.right" size={14} color={c.textTertiary} />
       )}
-    </View>
+    </PressableScale>
   )
 }
 
@@ -416,6 +444,8 @@ const styles = StyleSheet.create({
   kickoff: { fontSize: 50 },
   versus: { fontSize: 16 },
   block: { gap: space.sm },
+  flex: { flex: 1 },
+  responsesLink: { flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 44 },
   bar: { flexDirection: 'row', height: 6, borderRadius: RADIUS_FULL, overflow: 'hidden', gap: SPACING_XXS },
   nudgeRow: {
     flexDirection: 'row',
