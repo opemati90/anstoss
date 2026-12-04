@@ -25,6 +25,21 @@ const window = {
   localStorage: { getItem: () => null, setItem: () => {} },
   location: { href: 'https://anstoss.io/' },
 }
+// The shipped pages load i18n.js WITHOUT the price catalogue (free launch), so
+// it must define the translator on its own, in every language.
+{
+  const bareWindow = { localStorage: window.localStorage, location: window.location }
+  runInNewContext(read('i18n.js'), { window: bareWindow, document, URL, URLSearchParams, CustomEvent: class {} })
+  assert.ok(bareWindow.AnstossI18n, 'i18n.js must load without plan-packages.js')
+  for (const language of bareWindow.AnstossI18n.langs) {
+    bareWindow.AnstossI18n.choose(language)
+    assert.ok(bareWindow.AnstossI18n.t().free_for?.length > 0, `${language}: free_for without the price catalogue`)
+  }
+  for (const page of ['index.html', 'signup.html']) {
+    assert.ok(!read(page).includes('plan-packages.js'), `${page} must not load the price catalogue while Anstoss is free`)
+  }
+  assert.ok(!/href="#pricing"[^>]*data-t="nav_pricing"/.test(read('index.html')), 'No pricing link in the navigation while Anstoss is free')
+}
 runInNewContext(read('plan-packages.js'), { window })
 const { PLAN_PACKAGES } = await import('@anstoss/shared')
 assert.equal(JSON.stringify(window.AnstossPlanPackages), JSON.stringify(PLAN_PACKAGES), 'Website prices and limits must match the shared catalogue')

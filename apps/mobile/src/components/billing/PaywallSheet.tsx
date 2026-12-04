@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { useClubColors } from '../../context/ClubThemeContext'
 import { BottomSheet, Button, Text } from '../ui'
 import { radius, space } from '../../theme/tokens'
+import { paidPlansEnabled } from '../../config/paidPlans'
 
 type PaywallSheetProps = {
   visible: boolean
@@ -18,6 +19,8 @@ export function PaywallSheet({ visible, onClose }: PaywallSheetProps) {
   const { t } = useTranslation()
   const router = useRouter()
   const c = useClubColors()
+
+  if (!paidPlansEnabled()) return null
 
   function viewPlans() {
     onClose()

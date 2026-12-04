@@ -1,3 +1,7 @@
+// The existing suite exercises the plan, paywall and upgrade surfaces. Shipping
+// builds leave this switch off (free launch); specs for that mode turn it off.
+process.env.EXPO_PUBLIC_PAID_PLANS_ENABLED = 'true'
+
 const mockAsyncStorageStore = new Map()
 const mockAsyncStorage = {
   getItem: jest.fn((key) =>

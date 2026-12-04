@@ -33,6 +33,7 @@ import {
 } from '../../../src/theme/tokens'
 import { useWechselAccess } from '../../../src/features/wechsel/hooks'
 import { useClubPlan } from '../../../src/hooks/useClubPlan'
+import { paidPlansEnabled } from '../../../src/config/paidPlans'
 import type { MyContributionSummary } from '@anstoss/shared'
 import { getAppLanguage, getLanguageLabel } from '../../../src/i18n'
 import { VerifiedPlayerCard } from '../../../src/components/profile/VerifiedPlayerCard'
@@ -331,7 +332,7 @@ export default function MoreScreen() {
   const clubAndApp: Row[] = [
     // Abo · Kostenlos/Verein (board 19 → 35). Everyone sees the status;
     // only Vorstand and Kassenwart can start or change it on the Abo screen.
-    ...(activeClub
+    ...(activeClub && paidPlansEnabled()
       ? [
           {
             key: 'plan',

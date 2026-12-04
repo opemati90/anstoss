@@ -404,7 +404,7 @@ export default {
       optional: "Facultatif",
       pasteLabel: "Un joueur par ligne, numéro devant facultatif",
       pastePlaceholder: "4 Tom Novak\n10 Mert Yilmaz",
-      saveFailed: "L’enregistrement a échoué. Vérifie la taille d’effectif de ton offre et réessaie.",
+      saveFailed: "L’enregistrement a échoué. Vérifie ta connexion et réessaie.",
       subtitle: "Saisis les joueurs toi-même. Ceux qui n’ont pas encore de compte reprennent leur profil plus tard avec le code d’équipe.",
       title: "Créer l’effectif",
       unclaimed: "Sans compte",

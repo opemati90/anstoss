@@ -1,9 +1,11 @@
 import { useState } from 'react'
 import { Linking, ScrollView, StyleSheet, View } from 'react-native'
+import { Redirect } from 'expo-router'
 import { useTranslation } from 'react-i18next'
 import type { ClubPlan, PlanPrice } from '@anstoss/shared'
 import { PLAN_PACKAGES, STORE_PRODUCTS, UNLIMITED_PLAN_LIMIT } from '@anstoss/shared'
 import { useStoreBilling } from '../src/hooks/useStoreBilling'
+import { paidPlansEnabled } from '../src/config/paidPlans'
 import { nativeOffer } from '../src/billing/native-store'
 import { useClubColors } from '../src/context/ClubThemeContext'
 import { useClubPlan, fallbackClubPlan } from '../src/hooks/useClubPlan'
@@ -76,7 +78,16 @@ function formatPrice(price: PlanPrice, locale: string) {
  * club-coloured card and a docked card-less trial action. Store purchases and
  * restores are verified server-side. Non-managers can only read plan status.
  */
+/**
+ * The plans screen exists only when paid plans are switched on. A stale deep
+ * link or notification must not open a price list for something not on sale.
+ */
 export default function AboScreen() {
+  if (!paidPlansEnabled()) return <Redirect href="/" />
+  return <AboScreenContent />
+}
+
+function AboScreenContent() {
   const { t } = useTranslation()
   const c = useClubColors()
   const insets = useSafeAreaInsetsSafe()

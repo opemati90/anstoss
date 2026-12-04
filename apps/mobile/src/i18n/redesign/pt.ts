@@ -404,7 +404,7 @@ export default {
       optional: "Opcional",
       pasteLabel: "Um jogador por linha, número à frente opcional",
       pastePlaceholder: "4 Tom Novak\n10 Mert Yilmaz",
-      saveFailed: "Não foi possível guardar. Verifica o tamanho do plantel do teu plano e tenta de novo.",
+      saveFailed: "Não foi possível guardar. Verifica a ligação e tenta de novo.",
       subtitle: "Insere tu os jogadores. Quem ainda não tem conta assume o perfil mais tarde com o código da equipa.",
       title: "Criar plantel",
       unclaimed: "Sem conta",

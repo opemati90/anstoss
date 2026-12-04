@@ -149,7 +149,7 @@
       free_name: 'Kostenlos',
       free_price: '0 €',
       free_per: 'für immer',
-      free_for: 'Für ein Team zum Start',
+      free_for: 'Für euren ganzen Verein',
       free_feats: [
         '1 Team, bis 30 Spieler',
         'Termine und Zusagen',
@@ -301,7 +301,7 @@
       free_name: 'Free',
       free_price: '€0',
       free_per: 'forever',
-      free_for: 'For one team to get started',
+      free_for: 'For your whole club',
       free_feats: [
         '1 team, up to 30 players',
         'Events and availability',
@@ -456,7 +456,7 @@
       free_name: 'Ücretsiz',
       free_price: '0 €',
       free_per: 'süresiz',
-      free_for: 'Başlamak için tek takım',
+      free_for: 'Tüm kulübünüz için',
       free_feats: [
         '1 takım, en fazla 30 oyuncu',
         'Etkinlikler ve katılım',
@@ -608,7 +608,7 @@
       free_name: 'Gratis',
       free_price: '0 €',
       free_per: 'para siempre',
-      free_for: 'Para empezar con un equipo',
+      free_for: 'Para todo vuestro club',
       free_feats: [
         '1 equipo, hasta 30 jugadores',
         'Eventos y asistencia',
@@ -764,7 +764,7 @@
       free_name: 'Gratuit',
       free_price: '0 €',
       free_per: 'pour toujours',
-      free_for: 'Pour démarrer avec une équipe',
+      free_for: 'Pour tout votre club',
       free_feats: [
         "1 équipe, jusqu'à 30 joueurs",
         'Événements et présences',
@@ -917,7 +917,7 @@
       free_name: 'Grátis',
       free_price: '0 €',
       free_per: 'para sempre',
-      free_for: 'Para começar com uma equipa',
+      free_for: 'Para todo o vosso clube',
       free_feats: [
         '1 equipa, até 30 jogadores',
         'Eventos e presenças',
@@ -1070,7 +1070,7 @@
       free_name: 'مجاني',
       free_price: '0 €',
       free_per: 'للأبد',
-      free_for: 'لفريق واحد للبداية',
+      free_for: 'لناديكم بالكامل',
       free_feats: [
         'فريق واحد حتى 30 لاعبًا',
         'المواعيد والحضور',
@@ -1273,19 +1273,23 @@
     pt: { labels: ['Team · 1 equipa', 'Club · até 3 equipas', 'Club Unlimited · todas as equipas'], note: 'O pagamento anual poupa pelo menos duas mensalidades. Club Unlimited cobre um único clube, não vários clubes. Os créditos de IA são separados.', contact: 'Dúvidas sobre os pacotes? Contacta-nos.', unavailable: 'A tradução automática do chat está indisponível de momento.' },
     ar: { labels: ['Team · فريق واحد', 'Club · حتى 3 فرق', 'Club Unlimited · جميع فرق النادي'], note: 'يوفر الدفع السنوي ما لا يقل عن قسطين شهريين. تغطي باقة Club Unlimited نادياً واحداً وليس عدة أندية. أرصدة الذكاء الاصطناعي منفصلة.', contact: 'هل لديك أسئلة عن الباقات؟ تواصل معنا.', unavailable: 'الترجمة التلقائية للدردشة غير متاحة حالياً.' },
   }
+  // The price catalogue is only loaded by pages that show paid packages. The
+  // free-launch site does not load it, so translation must work without it.
+  const planPackages = Array.isArray(window.AnstossPlanPackages) ? window.AnstossPlanPackages : null
   for (const lang of LANGS) {
     const copy = COPY[lang]
     const details = packageCopy[lang]
+    copy.lang_b += ' ' + details.unavailable
+    if (!planPackages) continue
     const format = (cents) => new Intl.NumberFormat(lang, { style: 'currency', currency: 'EUR', numberingSystem: 'latn' }).format(cents / 100)
     copy.club_name = details.labels[0]
     copy.club_for = details.labels.join(' · ')
-    copy.club_pm = format(window.AnstossPlanPackages[0].monthly)
-    copy.club_py = format(window.AnstossPlanPackages[0].yearly)
+    copy.club_pm = format(planPackages[0].monthly)
+    copy.club_py = format(planPackages[0].yearly)
     copy.club_feats = [details.labels[0] + ' · 30', ...copy.club_feats.slice(1, -1)]
     copy.package_labels = details.labels
     copy.pr_note = details.note
     copy.pr_big = details.contact
-    copy.lang_b += ' ' + details.unavailable
   }
 
   const esc = (s) =>

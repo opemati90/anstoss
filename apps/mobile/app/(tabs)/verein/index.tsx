@@ -12,6 +12,7 @@ import { useClubColors } from '../../../src/context/ClubThemeContext'
 import { useEntitlements } from '../../../src/hooks/useEntitlements'
 import { AnnounceSheet } from '../../../src/components/home/AnnounceSheet'
 import { PaywallSheet } from '../../../src/components/billing/PaywallSheet'
+import { paidPlansEnabled } from '../../../src/config/paidPlans'
 import {
   Badge,
   ListRow,
@@ -389,17 +390,19 @@ export default function VereinScreen() {
               onPress={() => router.push('/ownership-transfers' as never)}
             />
           ) : null}
-          <ListRow
-            left={<SoftIcon name="creditcard" />}
-            title={t('verein.settings.plan')}
-            right={
-              <Text variant="body" color="secondary">
-                {planLabel}
-              </Text>
-            }
-            showChevron
-            onPress={() => setPaywallVisible(true)}
-          />
+          {paidPlansEnabled() ? (
+            <ListRow
+              left={<SoftIcon name="creditcard" />}
+              title={t('verein.settings.plan')}
+              right={
+                <Text variant="body" color="secondary">
+                  {planLabel}
+                </Text>
+              }
+              showChevron
+              onPress={() => setPaywallVisible(true)}
+            />
+          ) : null}
         </SectionGroup>
       </ScrollView>
 

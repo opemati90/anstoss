@@ -20,6 +20,7 @@ import { ClubScreenHeader } from '../src/components/club/ClubScreenHeader'
 import { DuesTag, formatDues, type DuesTagTone } from '../src/components/club/DuesTag'
 import { AdminStatsSkeleton } from '../src/components/Skeleton'
 import { PaywallSheet } from '../src/components/billing/PaywallSheet'
+import { paidPlansEnabled } from '../src/config/paidPlans'
 import {
   Avatar,
   Banner,
@@ -286,7 +287,7 @@ export default function AdminBillingScreen() {
         <AdminStatsSkeleton />
       ) : contributions ? (
         <>
-          {entitlements.data?.compliance?.status === 'OVER_QUOTA' ? (
+          {paidPlansEnabled() && entitlements.data?.compliance?.status === 'OVER_QUOTA' ? (
             <Banner
               tone="warning"
               title={t('adminBilling.overQuotaTitle', {
@@ -471,9 +472,11 @@ export default function AdminBillingScreen() {
           </SectionGroup>
 
           {/* ── Anstoss plan access. Club dues stay offline/bank-transfer only. ── */}
-          <SectionGroup header={t('verein.settings.plan')}>
-            <PlatformBillingRows billing={billing} />
-          </SectionGroup>
+          {paidPlansEnabled() ? (
+            <SectionGroup header={t('verein.settings.plan')}>
+              <PlatformBillingRows billing={billing} />
+            </SectionGroup>
+          ) : null}
         </>
       ) : null}
 

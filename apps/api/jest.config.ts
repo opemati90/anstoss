@@ -24,6 +24,9 @@ const config: Config = {
       statements: 25,
     },
   },
+  // The existing suite exercises paid-plan limits and gates. Production
+  // leaves this switch off (free launch); specs for that mode turn it off.
+  setupFiles: ['<rootDir>/test-utils/paid-plans-on.ts'],
   testEnvironment: 'node',
   watchman: false,
   moduleNameMapper: {

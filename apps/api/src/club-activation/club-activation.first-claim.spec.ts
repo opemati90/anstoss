@@ -83,6 +83,34 @@ describe('ClubActivationService.submitFirstClaim role handling', () => {
     expect(tx.clubClaimEvidence.create).not.toHaveBeenCalled()
   })
 
+  it('finishes the caller’s own half-created club with the same self-service activation', async () => {
+    const { service, activate } = setup({ role: RegistrationRole.CLUB_ADMIN })
+    const result = await service.finishOwnFirstClaim('user-1', 'claim-1')
+    expect(result.status).toBe('APPROVED')
+    expect(activate).toHaveBeenCalledWith('user-1', 'claim-1', { decision: 'APPROVE' }, 'user-1')
+  })
+
+  it('refuses to finish a club that someone else started', async () => {
+    const tx = {
+      $executeRaw: jest.fn().mockResolvedValue(1),
+      clubClaim: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: 'claim-1',
+          claimantUserId: 'someone-else',
+          status: 'SUBMITTED',
+          kind: 'FIRST_CLAIM',
+          evidence: [],
+          directoryEntry: { activeClubId: null },
+        }),
+      },
+    }
+    const prisma = { $transaction: jest.fn(async (fn: (client: typeof tx) => unknown) => fn(tx)) }
+    const service = new ClubActivationService(prisma as never, {} as never, {} as never, {} as never)
+    await expect(service.finishOwnFirstClaim('user-1', 'claim-1')).rejects.toBeInstanceOf(
+      ForbiddenException,
+    )
+  })
+
   it('does not accept a second applicant while the directory club is under review', async () => {
     const { service, tx } = setup({ role: RegistrationRole.PLAYER })
     tx.clubClaim.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: 'other-claim' })

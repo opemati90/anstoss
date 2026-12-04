@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react'
-import { StyleSheet, View } from 'react-native'
+import { useCallback, useEffect, useState } from 'react'
+import { ActivityIndicator, StyleSheet, View } from 'react-native'
 import { router } from 'expo-router'
 import { useTranslation } from 'react-i18next'
+import { api } from '../api/client'
 import { Banner, Button, Icon, Text } from '../components/ui'
 import { useAuth } from '../context/AuthContext'
 import { useClubColors } from '../context/ClubThemeContext'
@@ -59,7 +60,13 @@ export function HomeOnboardingNotices() {
 
   return (
     <View style={styles.stack}>
-      {verification ? <ClubVerificationHome claim={verification} /> : null}
+      {verification ? (
+        verification.status === 'SUBMITTED' ? (
+          <ClubFinishingHome claimId={verification.id} />
+        ) : (
+          <ClubVerificationHome claim={verification} />
+        )
+      ) : null}
       {showWelcome && welcome ? (
         <Banner
           tone="success"
@@ -111,6 +118,55 @@ const styles = StyleSheet.create({
   step: { flexDirection: 'row', gap: space.sm, alignItems: 'flex-start' },
   stepText: { flex: 1, minWidth: 0 },
 })
+
+/**
+ * A club is created in two steps on the server. If the second one was cut off
+ * (a dropped connection), the account has a club that only needs finishing.
+ * There is no review to wait for, so finish it here and move on.
+ */
+export function ClubFinishingHome({ claimId }: { claimId: string }) {
+  const { t } = useTranslation()
+  const c = useClubColors()
+  const { refreshUser } = useAuth()
+  const [busy, setBusy] = useState(true)
+  const [failed, setFailed] = useState(false)
+
+  const finish = useCallback(async () => {
+    setBusy(true)
+    setFailed(false)
+    try {
+      await api(`/club-claims/${claimId}/finish`, { method: 'POST' })
+      await refreshUser()
+    } catch {
+      setFailed(true)
+    } finally {
+      setBusy(false)
+    }
+  }, [claimId, refreshUser])
+
+  useEffect(() => {
+    void finish()
+  }, [finish])
+
+  return (
+    <View style={styles.verification} testID="home-finishing-club">
+      <Text variant="title2" accessibilityRole="header">
+        {t('onboardingFlow.home.finishingTitle')}
+      </Text>
+      <Text variant="body" color="secondary" accessibilityLiveRegion="polite">
+        {failed ? t('onboardingFlow.home.finishingFailed') : t('onboardingFlow.home.finishingBody')}
+      </Text>
+      {busy ? <ActivityIndicator color={c.primary} /> : null}
+      {failed ? (
+        <Button
+          label={t('onboardingFlow.common.retry')}
+          onPress={() => void finish()}
+          testID="home-finishing-retry"
+        />
+      ) : null}
+    </View>
+  )
+}
 
 /**
  * H6, honest landing: the club admin's home while Anstoss checks the claim.

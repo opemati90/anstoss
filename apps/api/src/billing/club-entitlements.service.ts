@@ -24,6 +24,7 @@ import {
   PLAN_PACKAGES,
   PLAN_SALES_EMAIL,
   PLAN_TRIAL_DAYS,
+  UNLIMITED_PLAN_LIMIT,
   planFeatureFlags,
   type ClubPlan,
   type CreateEntitlementGrantInput,
@@ -47,6 +48,30 @@ export const CORE_CLUB_FEATURES = [
   'club_player_search',
   'official_team_pages',
 ] as const
+
+/**
+ * Everything a club can use while Anstoss is free. Plan features come from the
+ * shared catalogue; the slugs are the ones paid plan definitions and per-club
+ * overrides would otherwise unlock.
+ */
+export const FREE_LAUNCH_FEATURES = [
+  ...CORE_CLUB_FEATURES,
+  'bank_reconciliation',
+  'fixture_sync',
+  'sponsor_logos',
+  'lineup_builder_pro',
+  'motm_archive',
+] as const
+
+/**
+ * Paid plans (tiers, caps, trials, feature gates) apply only when this is
+ * switched on. Anstoss launches free: with the switch off every club has every
+ * feature and no team or player cap, so nothing in the product can ask a club
+ * to upgrade to something that is not for sale.
+ */
+export function paidPlansEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  return env.ANSTOSS_PAID_PLANS_ENABLED === 'true'
+}
 
 const DOWNGRADE_REMEDIATION_DAYS = 30
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -119,6 +144,18 @@ export class ClubEntitlementsService {
     const definition = winningGrant?.planDefinitionId
       ? await db.planDefinition.findUnique({ where: { id: winningGrant.planDefinitionId } })
       : null
+    if (!paidPlansEnabled()) {
+      // Report at least the first paid tier, so the few callers that look at
+      // the tier itself (studio, fee reminders, billing status) include every
+      // club without each needing its own free-launch branch.
+      return {
+        tier: tierRank(tier) < tierRank(PlanTier.PRO) ? PlanTier.PRO : tier,
+        limits: { teams: UNLIMITED_PLAN_LIMIT, players: UNLIMITED_PLAN_LIMIT },
+        features: Array.from(new Set([...FREE_LAUNCH_FEATURES, ...(definition?.features ?? [])])),
+        definition,
+        grants,
+      }
+    }
     const limits = definition
       ? { teams: definition.teamLimit, players: definition.playerLimit }
       : PLAN_LIMITS[tier]
@@ -514,7 +551,8 @@ export class ClubEntitlementsService {
    * so they can never be gated.
    */
   featureFlags(tier: PlanTier): PlanFeatureFlags {
-    return planFeatureFlags(tier)
+    // While Anstoss is free every club gets what a paying club would.
+    return planFeatureFlags(paidPlansEnabled() ? tier : PlanTier.PRO)
   }
 
   /** Gate a paid feature through one place instead of scattered tier checks. */
@@ -582,6 +620,8 @@ export class ClubEntitlementsService {
    */
   async startTrial(clubId: string, userId: string): Promise<ClubPlan> {
     if (!(await this.canManagePlan(clubId, userId))) throw new PlanManagementForbiddenException()
+    // No trial to start while Anstoss is free: the club already has everything.
+    if (!paidPlansEnabled()) return this.plan(clubId, userId)
     await this.prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`entitlement-grant:${clubId}`}))`
       const priorTrial = await tx.entitlementGrant.findFirst({

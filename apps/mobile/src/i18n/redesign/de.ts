@@ -380,7 +380,7 @@ export default {
       optional: "Optional",
       pasteLabel: "Ein Spieler pro Zeile, Nummer davor optional",
       pastePlaceholder: "4 Tom Novak\n10 Mert Yilmaz",
-      saveFailed: "Speichern hat nicht geklappt. Prüf die Kadergröße deines Tarifs und versuch es noch mal.",
+      saveFailed: "Speichern hat nicht geklappt. Prüf deine Verbindung und versuch es noch mal.",
       subtitle: "Trag Spieler selbst ein. Wer noch kein Konto hat, übernimmt sein Profil später mit dem Teamcode.",
       title: "Kader anlegen",
       unclaimed: "Ohne Konto",

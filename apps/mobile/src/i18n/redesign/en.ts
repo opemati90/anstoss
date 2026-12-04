@@ -404,7 +404,7 @@ export default {
       optional: "Optional",
       pasteLabel: "One player per line, number in front optional",
       pastePlaceholder: "4 Tom Novak\n10 Mert Yilmaz",
-      saveFailed: "Could not save. Check the squad size of your plan and try again.",
+      saveFailed: "Could not save. Check your connection and try again.",
       subtitle: "Enter players yourself. Anyone without an account takes over their profile later with the team code.",
       title: "Add squad",
       unclaimed: "No account",

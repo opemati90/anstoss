@@ -77,6 +77,12 @@ export class ClubActivationController {
     )
   }
 
+  @Post('club-claims/:claimId/finish')
+  @RateLimit('club-claim')
+  finish(@CurrentUser() user: { id: string }, @Param('claimId') claimId: string) {
+    return this.activation.finishOwnFirstClaim(user.id, claimId)
+  }
+
   @Post('club-claims/:claimId/withdraw')
   @RateLimit('write')
   withdraw(@CurrentUser() user: { id: string }, @Param('claimId') claimId: string) {

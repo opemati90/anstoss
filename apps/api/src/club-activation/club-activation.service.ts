@@ -31,7 +31,7 @@ import type {
 } from '@anstoss/shared'
 import { createHash, createHmac, randomInt, randomUUID } from 'node:crypto'
 import { AuditService } from '../audit/audit.service'
-import { ClubEntitlementsService } from '../billing/club-entitlements.service'
+import { ClubEntitlementsService, paidPlansEnabled } from '../billing/club-entitlements.service'
 import { ChannelsService } from '../channels/channels.service'
 import { buildTeamDisplayName, createClubWithUniqueSlug } from '../clubs/clubs.service'
 import { assertClubNameAvailable, registrationNameSql } from '../clubs/club-registration-name'
@@ -159,7 +159,7 @@ export class ClubActivationService {
       if (competing) {
         throw new ConflictException({
           code: 'CLUB_REGISTRATION_PENDING',
-          message: 'A registration for this club is already under review. Contact support if it is incorrect.',
+          message: 'Someone is already setting up this club. Ask them for an invitation, or contact support.',
         })
       }
       if (becomesClubAdmin) {
@@ -204,6 +204,17 @@ export class ClubActivationService {
     // Existing clubs and competing registrations still fail above; this is
     // account ownership, not a claim that the club was verified by the DFB.
     return (await this.activateFirstClaim(userId, submitted.id, { decision: 'APPROVE' }, userId)).claim
+  }
+
+  /**
+   * Creating a club writes the request and then activates it. If the second
+   * step failed (a dropped connection, a restart) the account would otherwise
+   * sit on a waiting screen for a club that only needs finishing. The app
+   * calls this for the signed-in user's own request; it runs the same
+   * self-service activation as a fresh submit.
+   */
+  async finishOwnFirstClaim(userId: string, claimId: string) {
+    return (await this.activateFirstClaim(userId, claimId, { decision: 'APPROVE' }, userId)).claim
   }
 
   async submitStaffRequest(userId: string, clubId: string, input: SubmitStaffAccessRequestInput) {
@@ -583,26 +594,30 @@ export class ClubActivationService {
         },
       )
 
-      const trialDefinition = await tx.planDefinition.findFirst({
-        where: { tier: 'PRO', interval: 'TWELVE_MONTHS', publishedAt: { not: null } },
-        orderBy: [{ version: 'desc' }, { publishedAt: 'desc' }],
-      })
-      if (!trialDefinition) {
-        throw new ConflictException('No published PRO plan is available for the trial')
+      // A trial only means something when plans are sold. While Anstoss is
+      // free the club already has everything, so there is nothing to grant.
+      if (paidPlansEnabled()) {
+        const trialDefinition = await tx.planDefinition.findFirst({
+          where: { tier: 'PRO', interval: 'TWELVE_MONTHS', publishedAt: { not: null } },
+          orderBy: [{ version: 'desc' }, { publishedAt: 'desc' }],
+        })
+        if (!trialDefinition) {
+          throw new ConflictException('No published PRO plan is available for the trial')
+        }
+        await tx.entitlementGrant.create({
+          data: {
+            clubId: club.id,
+            tier: 'PRO',
+            source: 'TRIAL',
+            status: 'ACTIVE',
+            startsAt: new Date(),
+            expiresAt: addDays(new Date(), 30),
+            reason: selfRegisteringUserId ? 'First self-registered club trial' : 'First verified club trial',
+            createdById: reviewerId,
+            planDefinitionId: trialDefinition.id,
+          },
+        })
       }
-      await tx.entitlementGrant.create({
-        data: {
-          clubId: club.id,
-          tier: 'PRO',
-          source: 'TRIAL',
-          status: 'ACTIVE',
-          startsAt: new Date(),
-          expiresAt: addDays(new Date(), 30),
-          reason: selfRegisteringUserId ? 'First self-registered club trial' : 'First verified club trial',
-          createdById: reviewerId,
-          planDefinitionId: trialDefinition.id,
-        },
-      })
       const updatedClaim = await tx.clubClaim.update({
         where: { id: claim.id },
         data: {

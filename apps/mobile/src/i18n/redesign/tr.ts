@@ -404,7 +404,7 @@ export default {
       optional: "İsteğe bağlı",
       pasteLabel: "Her satıra bir oyuncu, başta numara isteğe bağlı",
       pastePlaceholder: "4 Tom Novak\n10 Mert Yilmaz",
-      saveFailed: "Kaydedilemedi. Planının kadro boyutunu kontrol edip tekrar dene.",
+      saveFailed: "Kaydedilemedi. Bağlantını kontrol edip tekrar dene.",
       subtitle: "Oyuncuları kendin gir. Hesabı olmayanlar profilini daha sonra takım koduyla devralır.",
       title: "Kadro oluştur",
       unclaimed: "Hesabı yok",

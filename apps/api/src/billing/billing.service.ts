@@ -12,7 +12,7 @@ import { PLAN_PACKAGES } from '@anstoss/shared'
 import { PrismaService } from '../prisma/prisma.service'
 import { AuditService } from '../audit/audit.service'
 import { STRIPE_CLIENT } from './stripe.provider'
-import { ClubEntitlementsService } from './club-entitlements.service'
+import { paidPlansEnabled, ClubEntitlementsService } from './club-entitlements.service'
 
 @Injectable()
 export class BillingService {
@@ -114,6 +114,10 @@ export class BillingService {
     returnUrl: string,
     refreshUrl: string,
   ): Promise<{ url: string }> {
+    // Nothing is sold while Anstoss is free, so no club data goes to Stripe.
+    if (!paidPlansEnabled()) {
+      throw new BadRequestException('Paid plans are not available')
+    }
     if (!this.stripe) {
       throw new BadRequestException('Stripe is not configured')
     }
@@ -228,6 +232,10 @@ export class BillingService {
     clubId: string,
     priceId: string,
   ): Promise<{ subscriptionId: string; clientSecret: string | null }> {
+    // Nothing is sold while Anstoss is free, so no club data goes to Stripe.
+    if (!paidPlansEnabled()) {
+      throw new BadRequestException('Paid plans are not available')
+    }
     if (!this.stripe) {
       throw new BadRequestException('Stripe is not configured')
     }
@@ -302,6 +310,10 @@ export class BillingService {
    * mobile paywall flows or player contribution collection.
    */
   async createCheckoutSession(clubId: string, priceId: string): Promise<{ url: string }> {
+    // Nothing is sold while Anstoss is free, so no club data goes to Stripe.
+    if (!paidPlansEnabled()) {
+      throw new BadRequestException('Paid plans are not available')
+    }
     if (!this.stripe) {
       throw new BadRequestException('Stripe is not configured')
     }

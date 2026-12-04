@@ -1010,8 +1010,18 @@ describe('club setup', () => {
     await waitFor(() => expect(mockReplace).toHaveBeenCalledWith('/'))
   })
 
-  it('names the colours for screen readers', () => {
+  it('asks only for club and team by default and keeps crest and colours behind one optional row', () => {
     const screen = render(<ClubSetupScreen />)
+    expect(screen.getByTestId('club-setup-team-name-input')).toBeTruthy()
+    expect(screen.queryByTestId('club-setup-badge')).toBeNull()
+    expect(screen.queryByLabelText('onboardingFlow.clubSetup.colors.navy')).toBeNull()
+    expect(screen.getByText('onboardingFlow.clubSetup.brandingTitle')).toBeTruthy()
+  })
+
+  it('names the colours for screen readers once crest and colours are opened', () => {
+    const screen = render(<ClubSetupScreen />)
+    fireEvent.press(screen.getByTestId('club-setup-branding-toggle'))
+    expect(screen.getByTestId('club-setup-badge')).toBeTruthy()
     expect(screen.getByLabelText('onboardingFlow.clubSetup.colors.navy')).toBeTruthy()
     expect(screen.getByLabelText('onboardingFlow.clubSetup.colors.gold')).toBeTruthy()
   })
@@ -1283,23 +1293,41 @@ describe('parent handoff', () => {
   })
 })
 
-describe('home: club verification (H6)', () => {
-  it('shows the dedicated "Dein Verein wird geprüft" state with next steps', () => {
-    mockAuth = baseAuth({
+describe('home: a club that only needs finishing', () => {
+  const pendingAdmin = (status: 'SUBMITTED' | 'NEEDS_INFO') =>
+    baseAuth({
       user: { id: 'a', email: 'a@b.de', name: 'Mara Schulte', registrationRole: 'CLUB_ADMIN' },
       activeClub: null,
       teamMembers: [],
       activeRoleMode: null,
-      pendingClubClaim: { id: 'claim-1', status: 'SUBMITTED' },
+      pendingClubClaim: { id: 'claim-1', status },
     })
+
+  it('finishes a half-created club itself and never shows a review screen', async () => {
+    mockAuth = pendingAdmin('SUBMITTED')
+    mockApi.mockResolvedValue({ id: 'claim-1', status: 'APPROVED' })
     const screen = render(<HomeOnboardingNotices />)
-    expect(screen.getByText('onboardingFlow.home.verificationTitle')).toBeTruthy()
-    expect(screen.getByText('onboardingFlow.home.verificationNext1')).toBeTruthy()
-    expect(screen.getByText('onboardingFlow.home.verificationPrepare1')).toBeTruthy()
-    fireEvent.press(screen.getByTestId('home-verification-details'))
-    expect(mockPush).toHaveBeenCalledWith({
-      pathname: '/(auth)/claim-pending',
-      params: { claimId: 'claim-1' },
-    })
+    expect(screen.getByText('onboardingFlow.home.finishingTitle')).toBeTruthy()
+    expect(screen.queryByText('onboardingFlow.home.verificationTitle')).toBeNull()
+    await waitFor(() =>
+      expect(mockApi).toHaveBeenCalledWith('/club-claims/claim-1/finish', { method: 'POST' }),
+    )
+    await waitFor(() => expect(mockRefreshUser).toHaveBeenCalled())
+  })
+
+  it('offers a retry when finishing fails', async () => {
+    mockAuth = pendingAdmin('SUBMITTED')
+    mockApi.mockRejectedValueOnce(new Error('offline')).mockResolvedValue({ id: 'claim-1' })
+    const screen = render(<HomeOnboardingNotices />)
+    await waitFor(() => expect(screen.getByText('onboardingFlow.home.finishingFailed')).toBeTruthy())
+    await act(async () => fireEvent.press(screen.getByTestId('home-finishing-retry')))
+    expect(mockApi.mock.calls.filter(([path]) => path === '/club-claims/claim-1/finish')).toHaveLength(2)
+  })
+
+  it('keeps the support follow-up state only when support asked for more information', () => {
+    mockAuth = pendingAdmin('NEEDS_INFO')
+    const screen = render(<HomeOnboardingNotices />)
+    expect(screen.getByText('onboardingFlow.home.verificationNeedsInfoTitle')).toBeTruthy()
+    expect(screen.queryByTestId('home-finishing-club')).toBeNull()
   })
 })

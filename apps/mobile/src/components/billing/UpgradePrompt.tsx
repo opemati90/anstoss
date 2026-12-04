@@ -5,6 +5,7 @@ import type { PlanFeature } from '@anstoss/shared'
 import { useClubColors } from '../../context/ClubThemeContext'
 import { Icon, Text } from '../ui'
 import { RADIUS_LG, SPACING_LG, SPACING_MD, SPACING_XXS } from '../../theme/tokens'
+import { paidPlansEnabled } from '../../config/paidPlans'
 
 export interface UpgradePromptProps {
   /** The gated feature the reader touched; picks the explanatory line. */
@@ -24,6 +25,7 @@ const ICON_WELL_RADIUS = 12
 export function UpgradePrompt({ feature, testID = 'upgrade-prompt' }: UpgradePromptProps) {
   const { t } = useTranslation()
   const c = useClubColors()
+  if (!paidPlansEnabled()) return null
   const title = t('clubPlan.upgrade.title')
   const body = t(`clubPlan.upgrade.${feature}`)
   return (

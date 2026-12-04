@@ -1,3 +1,4 @@
+import { paidPlansEnabled } from '../config/paidPlans'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, ApiError } from '../api/client'
 import { useAuth } from '../context/AuthContext'
@@ -113,7 +114,10 @@ export function useEntitlements() {
   }, [clubId, refresh])
 
   const has = useCallback(
-    (feature: string) => Boolean(Array.isArray(data?.features) && data.features.includes(feature)),
+    (feature: string) =>
+      // Free launch: nothing is gated, whatever an older server reports.
+      !paidPlansEnabled() ||
+      Boolean(Array.isArray(data?.features) && data.features.includes(feature)),
     [data],
   )
   const isPremium = data?.plan === 'PREMIUM'

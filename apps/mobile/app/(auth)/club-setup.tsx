@@ -77,9 +77,9 @@ function normalizeHexInput(raw: string): string {
 type DirectoryHit = Extract<ClubSearchResult, { isActive: false }>
 
 /**
- * Simple new-club registration: club and first-team names are required;
- * branding, external link, team role, roster and invitations are optional.
- * A genuinely new club activates immediately; existing clubs remain protected.
+ * Creating a club takes a club name and a first team name. Crest and colours
+ * sit behind one optional row and can also be changed later in the club
+ * profile. The club is usable the moment it is created: there is no review.
  */
 export default function ClubSetupScreen() {
   const router = useRouter()
@@ -122,6 +122,10 @@ export default function ClubSetupScreen() {
   const [busy, setBusy] = useState(false)
   const [submitted, setSubmitted] = useState(false)
   const [duplicate, setDuplicate] = useState(false)
+  // Crest and colours are optional extras: the quick path is club + team.
+  // A restored draft that already changed the colour opens them, so the
+  // tinted button has a visible reason.
+  const [brandingOpen, setBrandingOpen] = useState(initialPrimary !== PRIMARY_HEXES[0])
 
   useEffect(() => {
     setDuplicate(false)
@@ -269,38 +273,6 @@ export default function ClubSetupScreen() {
         }
         testID="club-setup"
       >
-        <View style={styles.crestRow}>
-          <View style={styles.crestWrap}>
-            {badgeUri ? (
-              <Image
-                source={{ uri: badgeUri }}
-                style={styles.badgeImage}
-                resizeMode="contain"
-                accessibilityIgnoresInvertColors
-              />
-            ) : (
-              <SetupCrest name={clubName} fill={textColour} ring={secondary} />
-            )}
-            <Pressable
-              onPress={() => void pickBadge()}
-              accessibilityRole="button"
-              accessibilityLabel={t('onboardingFlow.clubSetup.badgeUpload')}
-              style={[styles.cameraButton, { backgroundColor: c.surface, borderColor: c.borderDefault }]}
-              testID="club-setup-badge"
-            >
-              <Icon name="camera" size={16} color={c.textPrimary} />
-            </Pressable>
-          </View>
-          <View style={styles.crestCopy}>
-            <Text variant="body" weight="bold" style={styles.size16}>
-              {t('onboardingFlow.clubSetup.badgeTitle')}
-            </Text>
-            <Text variant="footnote" color="secondary" style={styles.lh18}>
-              {t('onboardingFlow.clubSetup.badgeBody')}
-            </Text>
-          </View>
-        </View>
-
         <View style={styles.fields}>
           <ClubField
             clubName={clubName}
@@ -316,125 +288,6 @@ export default function ClubSetupScreen() {
             }}
             onClearPick={() => setDirectoryEntryId(null)}
           />
-        </View>
-
-        <View style={styles.section}>
-          <Text variant="label" accessibilityRole="header">
-            {t('onboardingFlow.clubSetup.colorsBoardTitle')}
-          </Text>
-          <View style={styles.colourBlock}>
-            <Text variant="subheadline" weight="semibold" style={styles.size14}>
-              {t('onboardingFlow.clubSetup.primaryLabel')}
-            </Text>
-            <View
-              style={styles.swatches}
-              accessibilityRole="radiogroup"
-              accessibilityLabel={t('onboardingFlow.clubSetup.primaryLabel')}
-            >
-              {CLUB_SETUP_PRIMARY_PRESETS.map((preset) => (
-                <Swatch
-                  key={preset.hex}
-                  hex={preset.hex}
-                  selected={!primaryCustom && primary === preset.hex}
-                  label={t(`onboardingFlow.clubSetup.colors.${preset.name}`)}
-                  onPress={() => {
-                    setPrimaryCustom(false)
-                    setPrimary(preset.hex)
-                  }}
-                />
-              ))}
-              <Swatch
-                hex={null}
-                selected={primaryCustom}
-                label={t('onboardingFlow.clubSetup.customColour')}
-                onPress={() => setPrimaryCustom(true)}
-                testID="club-setup-colour-custom"
-              />
-            </View>
-            {primaryCustom ? (
-              <HexField
-                label={t('onboardingFlow.clubSetup.customHexLabel')}
-                value={primaryHex}
-                invalid={primaryInvalid}
-                invalidLabel={t('onboardingFlow.clubSetup.customHexInvalid')}
-                onChange={(raw) => {
-                  const next = normalizeHexInput(raw)
-                  setPrimaryHex(next)
-                  if (HEX_RE.test(next)) setPrimary(next)
-                }}
-                testID="club-setup-colour-hex"
-              />
-            ) : null}
-            {weak ? (
-              <Text variant="caption1" weight="regular" color="secondary" testID="club-setup-colour-adjusted">
-                {t('onboardingFlow.clubSetup.colourAdjusted', { hex: textColour })}
-              </Text>
-            ) : null}
-          </View>
-
-          <View style={styles.colourBlock}>
-            <Text variant="subheadline" weight="semibold" style={styles.size14}>
-              {t('onboardingFlow.clubSetup.secondaryLabel')}
-            </Text>
-            <View
-              style={styles.swatches}
-              accessibilityRole="radiogroup"
-              accessibilityLabel={t('onboardingFlow.clubSetup.secondaryLabel')}
-            >
-              {CLUB_SETUP_SECONDARY_PRESETS.map((preset) => (
-                <Swatch
-                  key={preset.hex}
-                  hex={preset.hex}
-                  selected={!secondaryCustom && secondary === preset.hex}
-                  label={t(`onboardingFlow.clubSetup.colors.${preset.name}`)}
-                  onPress={() => {
-                    setSecondaryCustom(false)
-                    setSecondary(preset.hex)
-                  }}
-                />
-              ))}
-              <Swatch
-                hex={null}
-                selected={secondaryCustom}
-                label={t('onboardingFlow.clubSetup.customSecondary')}
-                onPress={() => setSecondaryCustom(true)}
-                testID="club-setup-secondary-custom"
-              />
-            </View>
-            {secondaryCustom ? (
-              <HexField
-                label={t('onboardingFlow.clubSetup.customHexLabel')}
-                value={secondaryHex}
-                invalid={secondaryInvalid}
-                invalidLabel={t('onboardingFlow.clubSetup.customHexInvalid')}
-                onChange={(raw) => {
-                  const next = normalizeHexInput(raw)
-                  setSecondaryHex(next)
-                  if (HEX_RE.test(next)) setSecondary(next)
-                }}
-                testID="club-setup-secondary-hex"
-              />
-            ) : null}
-          </View>
-
-          <View
-            style={[styles.preview, { backgroundColor: textColour }]}
-            accessible={false}
-            importantForAccessibility="no-hide-descendants"
-          >
-            <View style={styles.previewCopy}>
-              <Text variant="caption1" weight="regular" color={onSurface} style={styles.previewEyebrow}>
-                {t('onboardingFlow.language.preview')}
-              </Text>
-              <Text variant="display" color={onSurface} style={styles.previewTitle} numberOfLines={1}>
-                {t('onboardingFlow.clubSetup.previewKickoff')}
-              </Text>
-            </View>
-            <View style={[styles.previewBar, { backgroundColor: secondary }]} />
-          </View>
-          <Text variant="caption1" weight="regular" color="secondary" style={styles.lh17}>
-            {t('onboardingFlow.clubSetup.colorsTeamHint')}
-          </Text>
         </View>
 
         <View style={styles.section}>
@@ -495,6 +348,181 @@ export default function ClubSetupScreen() {
             </View>
           </View>
         </View>
+        <Pressable
+          onPress={() => setBrandingOpen((open) => !open)}
+          accessibilityRole="button"
+          accessibilityLabel={t('onboardingFlow.clubSetup.brandingTitle')}
+          accessibilityHint={t('onboardingFlow.clubSetup.brandingHint')}
+          accessibilityState={{ expanded: brandingOpen }}
+          style={[styles.disclosure, { borderColor: c.borderDefault }]}
+          testID="club-setup-branding-toggle"
+        >
+          <View style={styles.disclosureCopy}>
+            <Text variant="body" weight="semibold">
+              {t('onboardingFlow.clubSetup.brandingTitle')}
+            </Text>
+            <Text variant="footnote" color="secondary">
+              {t('onboardingFlow.clubSetup.brandingHint')}
+            </Text>
+          </View>
+          <Icon name={brandingOpen ? 'chevron.up' : 'chevron.down'} size={16} color={c.textSecondary} />
+        </Pressable>
+
+        {brandingOpen ? (
+          <>
+            <View style={styles.crestRow}>
+              <View style={styles.crestWrap}>
+                {badgeUri ? (
+                  <Image
+                    source={{ uri: badgeUri }}
+                    style={styles.badgeImage}
+                    resizeMode="contain"
+                    accessibilityIgnoresInvertColors
+                  />
+                ) : (
+                  <SetupCrest name={clubName} fill={textColour} ring={secondary} />
+                )}
+                <Pressable
+                  onPress={() => void pickBadge()}
+                  accessibilityRole="button"
+                  accessibilityLabel={t('onboardingFlow.clubSetup.badgeUpload')}
+                  style={[styles.cameraButton, { backgroundColor: c.surface, borderColor: c.borderDefault }]}
+                  testID="club-setup-badge"
+                >
+                  <Icon name="camera" size={16} color={c.textPrimary} />
+                </Pressable>
+              </View>
+              <View style={styles.crestCopy}>
+                <Text variant="body" weight="bold" style={styles.size16}>
+                  {t('onboardingFlow.clubSetup.badgeTitle')}
+                </Text>
+                <Text variant="footnote" color="secondary" style={styles.lh18}>
+                  {t('onboardingFlow.clubSetup.badgeBody')}
+                </Text>
+              </View>
+            </View>
+
+            <View style={styles.section}>
+              <Text variant="label" accessibilityRole="header">
+                {t('onboardingFlow.clubSetup.colorsBoardTitle')}
+              </Text>
+              <View style={styles.colourBlock}>
+                <Text variant="subheadline" weight="semibold" style={styles.size14}>
+                  {t('onboardingFlow.clubSetup.primaryLabel')}
+                </Text>
+                <View
+                  style={styles.swatches}
+                  accessibilityRole="radiogroup"
+                  accessibilityLabel={t('onboardingFlow.clubSetup.primaryLabel')}
+                >
+                  {CLUB_SETUP_PRIMARY_PRESETS.map((preset) => (
+                    <Swatch
+                      key={preset.hex}
+                      hex={preset.hex}
+                      selected={!primaryCustom && primary === preset.hex}
+                      label={t(`onboardingFlow.clubSetup.colors.${preset.name}`)}
+                      onPress={() => {
+                        setPrimaryCustom(false)
+                        setPrimary(preset.hex)
+                      }}
+                    />
+                  ))}
+                  <Swatch
+                    hex={null}
+                    selected={primaryCustom}
+                    label={t('onboardingFlow.clubSetup.customColour')}
+                    onPress={() => setPrimaryCustom(true)}
+                    testID="club-setup-colour-custom"
+                  />
+                </View>
+                {primaryCustom ? (
+                  <HexField
+                    label={t('onboardingFlow.clubSetup.customHexLabel')}
+                    value={primaryHex}
+                    invalid={primaryInvalid}
+                    invalidLabel={t('onboardingFlow.clubSetup.customHexInvalid')}
+                    onChange={(raw) => {
+                      const next = normalizeHexInput(raw)
+                      setPrimaryHex(next)
+                      if (HEX_RE.test(next)) setPrimary(next)
+                    }}
+                    testID="club-setup-colour-hex"
+                  />
+                ) : null}
+                {weak ? (
+                  <Text variant="caption1" weight="regular" color="secondary" testID="club-setup-colour-adjusted">
+                    {t('onboardingFlow.clubSetup.colourAdjusted', { hex: textColour })}
+                  </Text>
+                ) : null}
+              </View>
+
+              <View style={styles.colourBlock}>
+                <Text variant="subheadline" weight="semibold" style={styles.size14}>
+                  {t('onboardingFlow.clubSetup.secondaryLabel')}
+                </Text>
+                <View
+                  style={styles.swatches}
+                  accessibilityRole="radiogroup"
+                  accessibilityLabel={t('onboardingFlow.clubSetup.secondaryLabel')}
+                >
+                  {CLUB_SETUP_SECONDARY_PRESETS.map((preset) => (
+                    <Swatch
+                      key={preset.hex}
+                      hex={preset.hex}
+                      selected={!secondaryCustom && secondary === preset.hex}
+                      label={t(`onboardingFlow.clubSetup.colors.${preset.name}`)}
+                      onPress={() => {
+                        setSecondaryCustom(false)
+                        setSecondary(preset.hex)
+                      }}
+                    />
+                  ))}
+                  <Swatch
+                    hex={null}
+                    selected={secondaryCustom}
+                    label={t('onboardingFlow.clubSetup.customSecondary')}
+                    onPress={() => setSecondaryCustom(true)}
+                    testID="club-setup-secondary-custom"
+                  />
+                </View>
+                {secondaryCustom ? (
+                  <HexField
+                    label={t('onboardingFlow.clubSetup.customHexLabel')}
+                    value={secondaryHex}
+                    invalid={secondaryInvalid}
+                    invalidLabel={t('onboardingFlow.clubSetup.customHexInvalid')}
+                    onChange={(raw) => {
+                      const next = normalizeHexInput(raw)
+                      setSecondaryHex(next)
+                      if (HEX_RE.test(next)) setSecondary(next)
+                    }}
+                    testID="club-setup-secondary-hex"
+                  />
+                ) : null}
+              </View>
+
+              <View
+                style={[styles.preview, { backgroundColor: textColour }]}
+                accessible={false}
+                importantForAccessibility="no-hide-descendants"
+              >
+                <View style={styles.previewCopy}>
+                  <Text variant="caption1" weight="regular" color={onSurface} style={styles.previewEyebrow}>
+                    {t('onboardingFlow.language.preview')}
+                  </Text>
+                  <Text variant="display" color={onSurface} style={styles.previewTitle} numberOfLines={1}>
+                    {t('onboardingFlow.clubSetup.previewKickoff')}
+                  </Text>
+                </View>
+                <View style={[styles.previewBar, { backgroundColor: secondary }]} />
+              </View>
+              <Text variant="caption1" weight="regular" color="secondary" style={styles.lh17}>
+                {t('onboardingFlow.clubSetup.colorsTeamHint')}
+              </Text>
+            </View>
+
+          </>
+        ) : null}
       </OnboardingScreen>
     </ClubThemeOverride>
   )
@@ -756,6 +784,18 @@ const SWATCH = 40
 const SWATCH_RING_INSET = -5
 
 const styles = StyleSheet.create({
+  disclosure: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING_MD,
+    paddingVertical: SPACING_MD,
+    paddingHorizontal: SPACING_MD,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: RADIUS_CARD,
+    minHeight: 56,
+  },
+  disclosureCopy: { flex: 1, gap: SPACING_XS },
   group: { gap: space.sm },
   fields: { gap: SPACING_MD + 2 },
   section: { gap: SPACING_MD + 2 },

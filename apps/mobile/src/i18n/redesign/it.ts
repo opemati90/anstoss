@@ -404,7 +404,7 @@ export default {
       optional: "Facoltativo",
       pasteLabel: "Un giocatore per riga, numero davanti facoltativo",
       pastePlaceholder: "4 Tom Novak\n10 Mert Yilmaz",
-      saveFailed: "Salvataggio non riuscito. Controlla la dimensione della rosa del tuo piano e riprova.",
+      saveFailed: "Salvataggio non riuscito. Controlla la connessione e riprova.",
       subtitle: "Inserisci tu i giocatori. Chi non ha ancora un account prenderà il profilo più tardi con il codice squadra.",
       title: "Crea la rosa",
       unclaimed: "Senza account",

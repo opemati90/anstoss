@@ -87,7 +87,7 @@
       packages.setAttribute('aria-live', 'polite')
       price.closest('.price').after(packages)
     }
-    if (packages) {
+    if (packages && Array.isArray(window.AnstossPlanPackages)) {
       const format = (cents) => new Intl.NumberFormat(document.documentElement.lang || 'de', { style: 'currency', currency: 'EUR' }).format(cents / 100)
       packages.innerHTML = window.AnstossPlanPackages.map((entry, index) =>
         `<p><strong>${esc(t.package_labels[index])}</strong> · ${esc(format(entry[state.yearly ? 'yearly' : 'monthly']))} ${esc(state.yearly ? t.club_pery : t.club_perm)}</p>`
