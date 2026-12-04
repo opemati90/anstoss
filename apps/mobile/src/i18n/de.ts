@@ -2547,6 +2547,10 @@ const base = {
     withdrawError: 'Die Anfrage konnte nicht zurückgezogen werden. Versuch es noch einmal.',
   },
   matchReport: {
+    loadFailed: 'Der Spielbericht konnte nicht geladen werden.',
+    saveFailed: 'Das wurde nicht gespeichert. Prüf deine Verbindung und versuch es noch mal.',
+    voteFailed: 'Deine Stimme wurde nicht gezählt. Versuch es noch mal.',
+    opensAfter: 'Tore und Vorlagen kannst du nach dem Abpfiff eintragen.',
     player: 'Spieler',
     title: 'Nach dem Spiel',
     goals: 'Tore',

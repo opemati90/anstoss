@@ -2543,6 +2543,10 @@ const base = {
     withdrawError: 'Impossible de retirer la demande. Réessaie.',
   },
   matchReport: {
+    loadFailed: 'Impossible de charger le bilan du match.',
+    saveFailed: 'Ce n’a pas été enregistré. Vérifie ta connexion et réessaie.',
+    voteFailed: 'Ton vote n’est pas passé. Réessaie.',
+    opensAfter: 'Tu pourras saisir tes buts et passes décisives après le coup de sifflet final.',
     player: 'Joueur',
     title: 'Après le match',
     goals: 'Buts',

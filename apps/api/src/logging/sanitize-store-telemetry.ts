@@ -3,6 +3,8 @@ const SENSITIVE_FIELDS = new Set([
   'signedtransactioninfo', 'signedrenewalinfo', 'sealedreference',
   'idtoken', 'id_token', 'authorizationcode', 'client_secret', 'refresh_token',
   'sealedrefreshtoken', 'nonce', 'ticket', 'code',
+  // Shared secret the admin console sends to vouch for a visitor's address.
+  'x-anstoss-proxy-key',
 ])
 
 /** Google puts purchase tokens in URL paths; instrumentation must not retain them. */

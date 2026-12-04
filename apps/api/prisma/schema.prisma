@@ -2834,6 +2834,8 @@ model MatchMotmVote {
   @@unique([eventId, voterUserId])
   @@index([eventId, playerUserId])
   @@index([clubId])
+  @@index([voterUserId])
+  @@index([playerUserId])
 }
 
 // ─── Vorschau und Vertretung (redesign 31/32) ────────────

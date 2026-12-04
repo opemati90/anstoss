@@ -2518,6 +2518,10 @@ const base = {
     withdrawError: 'Não foi possível retirar o pedido. Tenta novamente.',
   },
   matchReport: {
+    loadFailed: 'Não foi possível carregar o resumo do jogo.',
+    saveFailed: 'Não ficou guardado. Verifica a ligação e tenta de novo.',
+    voteFailed: 'O teu voto não foi registado. Tenta de novo.',
+    opensAfter: 'Podes registar os teus golos e assistências depois do apito final.',
     player: 'Jogador',
     title: 'Depois do jogo',
     goals: 'Golos',

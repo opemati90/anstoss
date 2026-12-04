@@ -1602,6 +1602,8 @@ export class UsersService {
       parentHandoffsRedeemed,
       claimedRosterSlot,
       supportTickets,
+      matchStats,
+      motmVotesCast,
     ] = await Promise.all([
       this.prisma.membership.findMany({
         where: { userId },
@@ -1820,6 +1822,23 @@ export class UsersService {
         where: { requesterId: userId },
         include: { messages: { orderBy: { createdAt: 'asc' } } },
       }),
+      this.prisma.matchPlayerStat.findMany({
+        where: { userId },
+        select: {
+          goals: true,
+          assists: true,
+          updatedAt: true,
+          event: { select: { title: true, date: true, club: { select: { name: true } } } },
+        },
+      }),
+      this.prisma.matchMotmVote.findMany({
+        where: { voterUserId: userId },
+        select: {
+          createdAt: true,
+          player: { select: { name: true } },
+          event: { select: { title: true, date: true } },
+        },
+      })
     ])
 
     return {
@@ -1918,6 +1937,20 @@ export class UsersService {
           option: vote.option?.label ?? null,
           clubName: vote.poll?.message?.club?.name ?? null,
           votedAt: vote.votedAt,
+        })),
+        matchStats: matchStats.map((stat: any) => ({
+          match: stat.event?.title ?? null,
+          date: stat.event?.date ?? null,
+          clubName: stat.event?.club?.name ?? null,
+          goals: stat.goals,
+          assists: stat.assists,
+          updatedAt: stat.updatedAt,
+        })),
+        manOfTheMatchVotes: motmVotesCast.map((vote: any) => ({
+          match: vote.event?.title ?? null,
+          date: vote.event?.date ?? null,
+          votedFor: vote.player?.name ?? null,
+          votedAt: vote.createdAt,
         })),
       },
       directMessages: {
@@ -2286,6 +2319,12 @@ export class UsersService {
 
       for (const clubId of deletionClubIds) {
         await tenantContext.run({ clubId, userId }, async () => {
+          // After the match: the user's goals and assists and every Man of the
+          // Match vote they cast or received go with the account.
+          await tx.matchPlayerStat.deleteMany({ where: { clubId, userId } })
+          await tx.matchMotmVote.deleteMany({
+            where: { clubId, OR: [{ voterUserId: userId }, { playerUserId: userId }] },
+          })
           // Privacy (guardian deletion): a deleted guardian can no longer hold
           // a consent. Withdraw every APPROVED consent this user gave and, where
           // no other guardian's approval covers the child on that team, revoke
@@ -2537,6 +2576,8 @@ export class UsersService {
       complianceRecords,
       carpoolRides,
       carpoolSeats,
+      matchPlayerStats,
+      motmVotes,
     ] = await Promise.all([
       this.prisma.membership.findMany({
         where: { userId },
@@ -2642,6 +2683,14 @@ export class UsersService {
         where: { userId },
         select: { clubId: true },
       }),
+      this.prisma.matchPlayerStat.findMany({
+        where: { OR: [{ userId }, { updatedById: userId }] },
+        select: { clubId: true },
+      }),
+      this.prisma.matchMotmVote.findMany({
+        where: { OR: [{ voterUserId: userId }, { playerUserId: userId }] },
+        select: { clubId: true },
+      }),
     ])
 
     return uniqueValues([
@@ -2666,6 +2715,8 @@ export class UsersService {
       ...complianceRecords.map((row: any) => row.clubId),
       ...carpoolRides.map((row: any) => row.clubId),
       ...carpoolSeats.map((row: any) => row.clubId),
+      ...matchPlayerStats.map((row: any) => row.clubId),
+      ...motmVotes.map((row: any) => row.clubId),
     ])
   }
 

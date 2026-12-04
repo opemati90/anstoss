@@ -2514,6 +2514,10 @@ const base = {
     withdrawError: "We couldn't withdraw the request. Please try again.",
   },
   matchReport: {
+    loadFailed: 'Couldn’t load the match report.',
+    saveFailed: 'That didn’t save. Check your connection and try again.',
+    voteFailed: 'Your vote didn’t go through. Try again.',
+    opensAfter: 'You can enter your goals and assists after the final whistle.',
     player: 'Player',
     title: 'After the match',
     goals: 'Goals',

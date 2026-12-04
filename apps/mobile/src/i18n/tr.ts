@@ -2818,6 +2818,10 @@ const base = {
     withdrawError: 'İstek geri çekilemedi. Tekrar dene.',
   },
   matchReport: {
+    loadFailed: 'Maç raporu yüklenemedi.',
+    saveFailed: 'Kaydedilmedi. Bağlantını kontrol edip tekrar dene.',
+    voteFailed: 'Oyun sayılmadı. Tekrar dene.',
+    opensAfter: 'Gol ve asistlerini maç bittikten sonra girebilirsin.',
     player: 'Oyuncu',
     title: 'Maçtan sonra',
     goals: 'Gol',

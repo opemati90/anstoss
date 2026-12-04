@@ -15,16 +15,33 @@ type MatchEvent = {
   teamId: string
   date: Date
   durationMin: number | null
+  lineup: unknown
 }
 
-/** Kick-off opens the report; two days after the final whistle closes it. */
+/** The final whistle opens the report; two days later it closes for players. */
 export function matchReportWindow(event: { date: Date; durationMin: number | null }) {
-  const opensAt = event.date
-  const fullTime = new Date(
-    opensAt.getTime() + (event.durationMin ?? MATCH_REPORT_DEFAULT_DURATION_MIN) * 60_000,
+  const opensAt = new Date(
+    event.date.getTime() + (event.durationMin ?? MATCH_REPORT_DEFAULT_DURATION_MIN) * 60_000,
   )
-  const closesAt = new Date(fullTime.getTime() + MATCH_REPORT_WINDOW_HOURS * 3_600_000)
+  const closesAt = new Date(opensAt.getTime() + MATCH_REPORT_WINDOW_HOURS * 3_600_000)
   return { opensAt, closesAt }
+}
+
+const COACH_ROLES = ['HEAD_COACH', 'ASSISTANT_COACH'] as const
+
+/** User ids in a saved line-up (starters and bench). */
+function lineupUserIds(raw: unknown): string[] {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return []
+  const value = raw as { starters?: unknown; bench?: unknown }
+  return [value.starters, value.bench]
+    .flatMap((list) => (Array.isArray(list) ? list : []))
+    .map((player) => (player && typeof player === 'object' ? (player as { userId?: unknown }).userId : null))
+    .filter((id): id is string => typeof id === 'string' && id.length > 0)
+}
+
+/** Unique-constraint race on the first save: someone else created the row. */
+function isUniqueViolation(error: unknown) {
+  return Boolean(error && typeof error === 'object' && (error as { code?: string }).code === 'P2002')
 }
 
 /**
@@ -56,12 +73,13 @@ export class MatchReportService {
   ): Promise<MatchReport> {
     const event = await this.loadMatch(clubId, eventId)
     await this.teamsService.assertReadableAccess(userId, event.teamId, { eventId })
-    if (!(await this.isTeamPlayer(event.teamId, userId))) {
-      throw new BadRequestException('Only players on this team can report their own numbers')
+    const { players } = await this.participants(event)
+    if (!players.has(userId)) {
+      throw new BadRequestException('Only players who were part of this match can report their numbers')
     }
     const window = matchReportWindow(event)
     if (now < window.opensAt) {
-      throw new BadRequestException('Numbers can be entered once the match has kicked off')
+      throw new BadRequestException('Numbers can be entered after the final whistle')
     }
     if (now > window.closesAt) {
       throw new BadRequestException(
@@ -86,7 +104,9 @@ export class MatchReportService {
     if (now < event.date) {
       throw new BadRequestException('Numbers can be entered once the match has kicked off')
     }
-    if (!(await this.isTeamPlayer(event.teamId, playerUserId))) {
+    // A coach may record anyone on the full squad, including a player the
+    // squad list missed, so this checks the roster rather than participation.
+    if (!(await this.isFullSquadPlayer(event.teamId, playerUserId))) {
       throw new BadRequestException("That player is not on this team's roster")
     }
     await this.upsertStat(event, playerUserId, userId, input)
@@ -103,8 +123,9 @@ export class MatchReportService {
   ): Promise<MatchReport> {
     const event = await this.loadMatch(clubId, eventId)
     await this.teamsService.assertReadableAccess(userId, event.teamId, { eventId })
-    if (!(await this.isTeamMember(event.teamId, userId))) {
-      throw new BadRequestException('Only members of this team can vote')
+    const { players, voters } = await this.participants(event)
+    if (!voters.has(userId)) {
+      throw new BadRequestException("Only the match's players and coaches can vote")
     }
     const window = matchReportWindow(event)
     if (now < window.opensAt || now > window.closesAt) {
@@ -113,52 +134,90 @@ export class MatchReportService {
     if (playerUserId === userId) {
       throw new BadRequestException('You cannot vote for yourself')
     }
-    if (!(await this.isTeamPlayer(event.teamId, playerUserId))) {
-      throw new BadRequestException("That player is not on this team's roster")
+    if (!players.has(playerUserId)) {
+      throw new BadRequestException('That player was not part of this match')
     }
-    await this.prisma.matchMotmVote.upsert({
-      where: { eventId_voterUserId: { eventId: event.id, voterUserId: userId } },
-      create: { clubId: event.clubId, eventId: event.id, voterUserId: userId, playerUserId },
-      update: { playerUserId },
-    })
+    const key = { eventId_voterUserId: { eventId: event.id, voterUserId: userId } }
+    try {
+      await this.prisma.matchMotmVote.upsert({
+        where: key,
+        create: { clubId: event.clubId, eventId: event.id, voterUserId: userId, playerUserId },
+        update: { playerUserId },
+      })
+    } catch (error) {
+      if (!isUniqueViolation(error)) throw error
+      await this.prisma.matchMotmVote.update({ where: key, data: { playerUserId } })
+    }
     return this.buildReport(event, userId, now)
   }
 
   private async loadMatch(clubId: string, eventId: string): Promise<MatchEvent> {
     const event = await this.prisma.event.findFirst({
       where: { id: eventId, clubId, type: 'MATCH', cancelledAt: null },
-      select: { id: true, clubId: true, teamId: true, date: true, durationMin: true },
+      select: { id: true, clubId: true, teamId: true, date: true, durationMin: true, lineup: true },
     })
     if (!event) throw new NotFoundException('Match not found')
     return event
   }
 
   private async upsertStat(event: MatchEvent, playerUserId: string, editorId: string, input: MatchStatInput) {
-    await this.prisma.matchPlayerStat.upsert({
-      where: { eventId_userId: { eventId: event.id, userId: playerUserId } },
-      create: {
-        clubId: event.clubId,
-        eventId: event.id,
-        userId: playerUserId,
-        goals: input.goals,
-        assists: input.assists,
-        updatedById: editorId,
-      },
-      update: { goals: input.goals, assists: input.assists, updatedById: editorId },
-    })
+    const key = { eventId_userId: { eventId: event.id, userId: playerUserId } }
+    const values = { goals: input.goals, assists: input.assists, updatedById: editorId }
+    try {
+      await this.prisma.matchPlayerStat.upsert({
+        where: key,
+        create: { clubId: event.clubId, eventId: event.id, userId: playerUserId, ...values },
+        update: values,
+      })
+    } catch (error) {
+      // Two first saves at once: the other one created the row; apply ours.
+      if (!isUniqueViolation(error)) throw error
+      await this.prisma.matchPlayerStat.update({ where: key, data: values })
+    }
   }
 
-  private async isTeamPlayer(teamId: string, userId: string) {
-    const access = await this.prisma.teamAccess.findFirst({
-      where: { teamId, userId, role: 'PLAYER', ...activeTeamAccessWhere() },
-      select: { id: true },
-    })
-    return Boolean(access)
+  /**
+   * Who took part. Players: full squad members who were on the team by
+   * kick-off and were in the saved line-up, in the nominated squad, or said
+   * they could play. When the coach recorded none of that, everyone on the
+   * full squad at kick-off counts. Voters: those players and the coaches.
+   * Parents and trial players neither vote nor appear.
+   */
+  private async participants(event: MatchEvent) {
+    const [squad, coaches, rsvps] = await Promise.all([
+      this.prisma.teamAccess.findMany({
+        where: {
+          teamId: event.teamId,
+          role: 'PLAYER',
+          phase: 'FULL',
+          createdAt: { lte: event.date },
+          ...activeTeamAccessWhere(),
+        },
+        select: { user: { select: { id: true, name: true } } },
+      }),
+      this.prisma.teamAccess.findMany({
+        where: { teamId: event.teamId, role: { in: [...COACH_ROLES] }, ...activeTeamAccessWhere() },
+        select: { userId: true },
+      }),
+      this.prisma.rsvp.findMany({
+        where: { eventId: event.id, OR: [{ status: 'YES' }, { nominated: true }] },
+        select: { userId: true },
+      }),
+    ])
+    const squadById = new Map<string, { id: string; name: string | null }>()
+    for (const entry of squad) squadById.set(entry.user.id, entry.user)
+    const took = new Set([...lineupUserIds(event.lineup), ...rsvps.map((r) => r.userId)])
+    const recorded = [...took].some((id) => squadById.has(id))
+    const players = new Map(
+      [...squadById].filter(([id]) => (recorded ? took.has(id) : true)),
+    )
+    const voters = new Set([...players.keys(), ...coaches.map((c) => c.userId)])
+    return { players, voters }
   }
 
-  private async isTeamMember(teamId: string, userId: string) {
+  private async isFullSquadPlayer(teamId: string, userId: string) {
     const access = await this.prisma.teamAccess.findFirst({
-      where: { teamId, userId, ...activeTeamAccessWhere() },
+      where: { teamId, userId, role: 'PLAYER', phase: 'FULL', ...activeTeamAccessWhere() },
       select: { id: true },
     })
     return Boolean(access)
@@ -175,14 +234,12 @@ export class MatchReportService {
 
   private async buildReport(event: MatchEvent, userId: string, now: Date): Promise<MatchReport> {
     const window = matchReportWindow(event)
-    const started = now >= window.opensAt
-    const isOpen = started && now <= window.closesAt
+    // Coaches can record from kick-off; players and votes wait for full time.
+    const started = now >= event.date
+    const isOpen = now >= window.opensAt && now <= window.closesAt
 
-    const [roster, stats, votes, isPlayer, isMember, canManage] = await Promise.all([
-      this.prisma.teamAccess.findMany({
-        where: { teamId: event.teamId, role: 'PLAYER', ...activeTeamAccessWhere() },
-        select: { user: { select: { id: true, name: true } } },
-      }),
+    const [{ players: eligible, voters }, stats, votes, canManage] = await Promise.all([
+      this.participants(event),
       this.prisma.matchPlayerStat.findMany({
         where: { eventId: event.id },
         select: { userId: true, goals: true, assists: true },
@@ -191,25 +248,35 @@ export class MatchReportService {
         where: { eventId: event.id },
         select: { voterUserId: true, playerUserId: true },
       }),
-      this.isTeamPlayer(event.teamId, userId),
-      this.isTeamMember(event.teamId, userId),
       this.canManage(userId, event.teamId),
     ])
+    // A coach may have recorded a player outside the participants; keep them
+    // visible so the numbers can be checked and corrected.
+    const listed = new Map(eligible)
+    if (canManage) {
+      const missing = stats.map((stat) => stat.userId).filter((id) => !listed.has(id))
+      if (missing.length > 0) {
+        const extra = await this.prisma.user.findMany({
+          where: { id: { in: missing } },
+          select: { id: true, name: true },
+        })
+        for (const user of extra) listed.set(user.id, user)
+      }
+    }
     const members = await this.prisma.teamMember.findMany({
-      where: { teamId: event.teamId, userId: { in: roster.map((entry) => entry.user.id) } },
+      where: { teamId: event.teamId, userId: { in: [...listed.keys()] } },
       select: { userId: true, jerseyNumber: true },
     })
     const jersey = new Map(members.map((member) => [member.userId, member.jerseyNumber]))
     const statBy = new Map(stats.map((stat) => [stat.userId, stat]))
+    // Only votes from people who can still vote, for players still listed.
+    const counted = votes.filter((vote) => voters.has(vote.voterUserId) && listed.has(vote.playerUserId))
     const voteCount = new Map<string, number>()
-    for (const vote of votes) {
+    for (const vote of counted) {
       voteCount.set(vote.playerUserId, (voteCount.get(vote.playerUserId) ?? 0) + 1)
     }
 
-    const seen = new Set<string>()
-    const players = roster
-      .map((entry) => entry.user)
-      .filter((user) => (seen.has(user.id) ? false : (seen.add(user.id), true)))
+    const players = [...listed.values()]
       .map((user) => ({
         userId: user.id,
         name: user.name ?? '',
@@ -219,6 +286,7 @@ export class MatchReportService {
         motmVotes: voteCount.get(user.id) ?? 0,
       }))
       .sort((a, b) => a.name.localeCompare(b.name))
+    const isPlayer = eligible.has(userId)
 
     return {
       eventId: event.id,
@@ -227,10 +295,10 @@ export class MatchReportService {
       isOpen,
       canReportOwn: isOpen && isPlayer,
       canEditAll: started && canManage,
-      canVote: isOpen && isMember,
+      canVote: isOpen && voters.has(userId),
       myUserId: isPlayer ? userId : null,
-      myVote: votes.find((vote) => vote.voterUserId === userId)?.playerUserId ?? null,
-      totalVotes: votes.length,
+      myVote: counted.find((vote) => vote.voterUserId === userId)?.playerUserId ?? null,
+      totalVotes: counted.length,
       players,
     }
   }

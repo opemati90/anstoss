@@ -127,6 +127,9 @@ function normalizeMessageSendAck(args: unknown[]): { error: Error | null; respon
   return { error: null, response: null }
 }
 
+/** Wait before asking again when the server refused history for pace. */
+const HISTORY_RETRY_MS = 3000
+
 export function useChat({ clubId, teamId, channelId, token, userId, apiUrl }: UseChatOptions) {
   const cacheKey = getHistoryCacheKey(userId, teamId, channelId)
   const [messages, setMessages] = useState<ChatMessage[]>([])
@@ -216,6 +219,7 @@ export function useChat({ clubId, teamId, channelId, token, userId, apiUrl }: Us
     chatMessagesCache.set(cacheKey, messages)
   }, [cacheKey, messages, messagesOwnerKey])
 
+  const loadHistoryRef = useRef<(() => void) | null>(null)
   const loadHistory = useCallback(() => {
     const socket = socketRef.current
     if (!socket?.connected) return
@@ -233,12 +237,15 @@ export function useChat({ clubId, teamId, channelId, token, userId, apiUrl }: Us
       { teamId, channelId },
       (response: ChatHistoryResponse) => {
         if (socketRef.current !== socket || !isCurrent(generation)) return
-        setHistoryLoaded(true)
         if (response?.event === 'error' && response.data?.message === 'Too fast') {
-          // Refused for pace, not for access: the thread is still theirs to
-          // read, so keep what is on screen. The next refresh loads it.
+          // Refused for pace, not for access: keep what is on screen and try
+          // again shortly, so a first open never settles on an empty thread.
+          setTimeout(() => {
+            if (socketRef.current === socket && isCurrent(generation)) loadHistoryRef.current?.()
+          }, HISTORY_RETRY_MS)
           return
         }
+        setHistoryLoaded(true)
         if (response?.event === 'error') {
           if (__DEV__) console.warn('Chat history error:', response.data?.message)
           setLastError('history_error')
@@ -256,6 +263,7 @@ export function useChat({ clubId, teamId, channelId, token, userId, apiUrl }: Us
       },
     )
   }, [cacheKey, teamId, channelId, isCurrent])
+  loadHistoryRef.current = loadHistory
 
   // Connect socket
   useEffect(() => {

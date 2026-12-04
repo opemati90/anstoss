@@ -20,8 +20,8 @@ import { MatchReportPanel } from '../MatchReportPanel'
 function report(overrides: Partial<MatchReport> = {}): MatchReport {
   return {
     eventId: 'match-1',
-    opensAt: '2026-12-06T14:00:00.000Z',
-    closesAt: '2026-12-08T15:30:00.000Z',
+    opensAt: '2020-01-01T15:30:00.000Z',
+    closesAt: '2020-01-03T15:30:00.000Z',
     isOpen: true,
     canReportOwn: true,
     canEditAll: false,
@@ -102,5 +102,54 @@ describe('MatchReportPanel', () => {
     const screen = render(<MatchReportPanel clubId="club-1" eventId="match-1" locale="en" />)
     await waitFor(() => expect(screen.getByText('matchReport.scorersTitle')).toBeTruthy())
     expect(screen.getByText('matchReport.goalsCount:1')).toBeTruthy()
+  })
+
+  it('never loses a coach tap, even when taps come faster than the saves', async () => {
+    mockApi.mockResolvedValueOnce(report({ canEditAll: true, canReportOwn: false, myUserId: null }))
+    const screen = render(<MatchReportPanel clubId="club-1" eventId="match-1" locale="en" />)
+    await waitFor(() => expect(screen.getByTestId('match-report-edit-all')).toBeTruthy())
+    fireEvent.press(screen.getByTestId('match-report-edit-all'))
+
+    let release: (value: MatchReport) => void = () => undefined
+    mockApi.mockImplementationOnce(() => new Promise<MatchReport>((resolve) => (release = resolve)))
+    mockApi.mockImplementation(async (_path: string, init: { body: { goals: number; assists: number } }) =>
+      report({
+        canEditAll: true,
+        canReportOwn: false,
+        myUserId: null,
+        players: [
+          { userId: 'mia', name: 'Mia', jerseyNumber: 9, goals: 0, assists: 0, motmVotes: 0 },
+          { userId: 'leo', name: 'Leo', jerseyNumber: 7, ...init.body, motmVotes: 0 },
+        ],
+      }),
+    )
+
+    const goalsPlus = screen.getAllByLabelText('matchReport.more')[2]
+    const assistsPlus = screen.getAllByLabelText('matchReport.more')[3]
+    fireEvent.press(goalsPlus)
+    fireEvent.press(goalsPlus)
+    fireEvent.press(assistsPlus)
+    await act(async () => release(report({ canEditAll: true, canReportOwn: false, myUserId: null })))
+
+    const leoSaves = mockApi.mock.calls.filter(([path]) => path === `${BASE}/players/leo`)
+    expect(leoSaves[leoSaves.length - 1][1].body).toEqual({ goals: 3, assists: 1 })
+  })
+
+  it('offers a retry when the report cannot load', async () => {
+    mockApi.mockRejectedValueOnce(new Error('offline'))
+    const screen = render(<MatchReportPanel clubId="club-1" eventId="match-1" locale="en" />)
+    await waitFor(() => expect(screen.getByText('matchReport.loadFailed')).toBeTruthy())
+    mockApi.mockResolvedValueOnce(report())
+    await act(async () => fireEvent.press(screen.getByText('onboardingFlow.common.retry')))
+    await waitFor(() => expect(screen.getByTestId('match-report')).toBeTruthy())
+  })
+
+  it('says so when a vote does not go through', async () => {
+    mockApi.mockResolvedValueOnce(report())
+    const screen = render(<MatchReportPanel clubId="club-1" eventId="match-1" locale="en" />)
+    await waitFor(() => expect(screen.getByTestId('match-report')).toBeTruthy())
+    mockApi.mockRejectedValueOnce(new Error('offline'))
+    await act(async () => fireEvent.press(screen.getByTestId('match-report-vote-leo')))
+    expect(screen.getByText('matchReport.voteFailed')).toBeTruthy()
   })
 })

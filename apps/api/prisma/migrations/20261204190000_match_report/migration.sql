@@ -44,6 +44,12 @@ CREATE INDEX "MatchMotmVote_clubId_idx" ON "MatchMotmVote"("clubId");
 -- CreateIndex
 CREATE UNIQUE INDEX "MatchMotmVote_eventId_voterUserId_key" ON "MatchMotmVote"("eventId", "voterUserId");
 
+-- CreateIndex
+CREATE INDEX "MatchMotmVote_voterUserId_idx" ON "MatchMotmVote"("voterUserId");
+
+-- CreateIndex
+CREATE INDEX "MatchMotmVote_playerUserId_idx" ON "MatchMotmVote"("playerUserId");
+
 -- AddForeignKey
 ALTER TABLE "MatchPlayerStat" ADD CONSTRAINT "MatchPlayerStat_clubId_fkey" FOREIGN KEY ("clubId") REFERENCES "Club"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 

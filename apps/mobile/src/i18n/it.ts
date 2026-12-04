@@ -2464,6 +2464,10 @@ const base = {
     paymentDeclined: 'Pagamento rifiutato. Controlla i dati bancari.',
   },
   matchReport: {
+    loadFailed: 'Impossibile caricare il resoconto della partita.',
+    saveFailed: 'Non è stato salvato. Controlla la connessione e riprova.',
+    voteFailed: 'Il tuo voto non è passato. Riprova.',
+    opensAfter: 'Potrai inserire gol e assist dopo il fischio finale.',
     player: 'Giocatore',
     title: 'Dopo la partita',
     goals: 'Gol',

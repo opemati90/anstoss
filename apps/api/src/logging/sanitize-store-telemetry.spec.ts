@@ -106,3 +106,12 @@ it('redacts purchase verification payloads and Google token URL paths, including
   expect(output).toContain('[REDACTED]')
   expect(input.request.data.reference).toBe('secret-token')
 })
+
+it('never sends the admin proxy secret to error reports', () => {
+  const event = {
+    request: { headers: { 'x-anstoss-proxy-key': 'secret-value', 'X-Anstoss-Proxy-Key': 'secret-value', host: 'api' } },
+  }
+  const out = JSON.stringify(sanitizeStoreTelemetry(event))
+  expect(out).not.toContain('secret-value')
+  expect(out).toContain('api')
+})

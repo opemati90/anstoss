@@ -614,6 +614,8 @@ describe('UsersService.deleteAccount', () => {
       eventReminderPreference: { deleteMany: deleteMany() },
       eventCheckIn: { deleteMany: deleteMany() },
       carpoolSeat: { deleteMany: deleteMany() },
+      matchPlayerStat: { deleteMany: deleteMany() },
+      matchMotmVote: { deleteMany: deleteMany() },
       carpoolRide: { deleteMany: deleteMany() },
       complianceRecord: { deleteMany: deleteMany(), updateMany: updateMany() },
       messageTranslation: { deleteMany: deleteMany() },
@@ -683,6 +685,8 @@ describe('UsersService.deleteAccount', () => {
       rsvp: { findMany: jest.fn().mockResolvedValue([]) },
       eventReminderPreference: { findMany: jest.fn().mockResolvedValue([]) },
       carpoolSeat: { findMany: jest.fn().mockResolvedValue([]) },
+      matchPlayerStat: { findMany: jest.fn().mockResolvedValue([]) },
+      matchMotmVote: { findMany: jest.fn().mockResolvedValue([]) },
       carpoolRide: { findMany: jest.fn().mockResolvedValue([]) },
       complianceRecord: { findMany: jest.fn().mockResolvedValue([]) },
       freeAgentMedia: { findMany: jest.fn().mockResolvedValue([]) },
@@ -882,6 +886,13 @@ describe('UsersService.deleteAccount', () => {
     })
     expect(tx.carpoolSeat.deleteMany).toHaveBeenCalledWith({
       where: { clubId: 'club-1', userId: 'user-1' },
+    })
+    // After the match: goals, assists and Man of the Match votes go too.
+    expect(tx.matchPlayerStat.deleteMany).toHaveBeenCalledWith({
+      where: { clubId: 'club-1', userId: 'user-1' },
+    })
+    expect(tx.matchMotmVote.deleteMany).toHaveBeenCalledWith({
+      where: { clubId: 'club-1', OR: [{ voterUserId: 'user-1' }, { playerUserId: 'user-1' }] },
     })
     expect(tx.carpoolRide.deleteMany).toHaveBeenCalledWith({
       where: { clubId: 'club-1', driverUserId: 'user-1' },

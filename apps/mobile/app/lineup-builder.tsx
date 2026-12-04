@@ -243,7 +243,13 @@ export default function LineupBuilderScreen() {
       const key = savedLineup.formation as FormationKey
       const restored: Record<string, string> = {}
       for (const player of savedLineup.starters) {
-        if (player.slotId && player.userId && squad.some((p) => p.userId === player.userId)) {
+        if (
+          player.slotId &&
+          player.userId &&
+          FORMATIONS[key]?.some((slot) => slot.id === player.slotId) &&
+          !Object.values(restored).includes(player.userId) &&
+          squad.some((p) => p.userId === player.userId)
+        ) {
           restored[player.slotId] = player.userId
         }
       }
@@ -253,7 +259,12 @@ export default function LineupBuilderScreen() {
         setBench(
           savedLineup.bench
             .map((player) => player.userId)
-            .filter((id): id is string => Boolean(id) && squad.some((p) => p.userId === id)),
+            .filter(
+              (id): id is string =>
+                Boolean(id) &&
+                squad.some((p) => p.userId === id) &&
+                !Object.values(restored).includes(id as string),
+            ),
         )
         return
       }
@@ -974,14 +985,15 @@ export default function LineupBuilderScreen() {
                 <View style={[styles.sheetGroup, { backgroundColor: c.background }]}>
                   {group.players.map((p, idx, arr) => {
                     const onBench = bench.includes(p.userId)
-                    const full = !onBench && benchPlayers.length >= MAX_BENCH
+                    // Injured players cannot be added, only taken off.
+                    const blocked = !onBench && (benchPlayers.length >= MAX_BENCH || p.unavailable)
                     return (
                       <Pressable
                         key={p.userId}
                         accessibilityRole="checkbox"
                         accessibilityLabel={p.name}
-                        accessibilityState={{ checked: onBench, disabled: full }}
-                        disabled={full}
+                        accessibilityState={{ checked: onBench, disabled: blocked }}
+                        disabled={blocked}
                         onPress={() => toggleBench(p.userId)}
                         style={({ pressed }) => [
                           styles.row,
@@ -990,7 +1002,7 @@ export default function LineupBuilderScreen() {
                             borderBottomColor: c.borderSubtle,
                           },
                           pressed && { opacity: 0.6 },
-                          (full || p.reply === 'NO') && { opacity: 0.5 },
+                          (blocked || p.reply === 'NO') && { opacity: 0.5 },
                         ]}
                       >
                         <View style={[styles.avatar, { backgroundColor: c.surfaceMuted }]}>

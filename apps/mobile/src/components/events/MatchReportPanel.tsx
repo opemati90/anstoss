@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native'
 import { useTranslation } from 'react-i18next'
-import type { MatchReport, MatchReportPlayer } from '@anstoss/shared'
+import { MATCH_REPORT_MAX_PER_PLAYER, type MatchReport, type MatchReportPlayer } from '@anstoss/shared'
 import { api } from '../../api/client'
 import { useClubColors } from '../../context/ClubThemeContext'
 import { BottomSheet, Button, Icon, SectionGroup, Text } from '../ui'
@@ -25,6 +25,13 @@ export function MatchReportPanel({ clubId, eventId, locale }: Props) {
   const [savedOwn, setSavedOwn] = useState(false)
   const [voting, setVoting] = useState<string | null>(null)
   const [editOpen, setEditOpen] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  // Coach scoresheet: what the coach has tapped, ahead of the server.
+  const [drafts, setDrafts] = useState<Record<string, { goals: number; assists: number }>>({})
+  // One save in flight per player; taps during it are folded into the next.
+  const pending = useRef<Record<string, { goals: number; assists: number } | null>>({})
+  const inFlight = useRef<Record<string, boolean>>({})
+  const [attempt, setAttempt] = useState(0)
   const base = `/clubs/${clubId}/events/${eventId}/match-report`
 
   const apply = useCallback((next: MatchReport) => {
@@ -35,15 +42,33 @@ export function MatchReportPanel({ clubId, eventId, locale }: Props) {
 
   useEffect(() => {
     let alive = true
+    setFailed(false)
     api<MatchReport>(base)
       .then((next) => alive && apply(next))
       .catch(() => alive && setFailed(true))
     return () => {
       alive = false
     }
-  }, [base, apply])
+  }, [base, apply, attempt])
 
-  if (failed || !report) return null
+  if (failed) {
+    return (
+      <View style={styles.root} testID="match-report-failed">
+        <Text variant="label" accessibilityRole="header" color="secondary">
+          {t('matchReport.title')}
+        </Text>
+        <Text variant="footnote" color="secondary">
+          {t('matchReport.loadFailed')}
+        </Text>
+        <Button
+          label={t('onboardingFlow.common.retry')}
+          variant="bordered"
+          onPress={() => setAttempt((n) => n + 1)}
+        />
+      </View>
+    )
+  }
+  if (!report) return null
 
   const mine = report.players.find((p) => p.userId === report.myUserId)
   const ownChanged = mine ? mine.goals !== own.goals || mine.assists !== own.assists : false
@@ -58,6 +83,7 @@ export function MatchReportPanel({ clubId, eventId, locale }: Props) {
     hour: '2-digit',
     minute: '2-digit',
   }).format(new Date(report.closesAt))
+  const beforeFullTime = Date.now() < new Date(report.opensAt).getTime()
 
   const saveOwn = async () => {
     setSavingOwn(true)
@@ -65,8 +91,10 @@ export function MatchReportPanel({ clubId, eventId, locale }: Props) {
       apply(await api<MatchReport>(`${base}/me`, { method: 'PUT', body: own }))
       Haptics.success()
       setSavedOwn(true)
+      setError(null)
     } catch {
       setSavedOwn(false)
+      setError(t('matchReport.saveFailed'))
     } finally {
       setSavingOwn(false)
     }
@@ -78,18 +106,57 @@ export function MatchReportPanel({ clubId, eventId, locale }: Props) {
     setVoting(playerUserId)
     try {
       apply(await api<MatchReport>(`${base}/motm`, { method: 'POST', body: { playerUserId } }))
+      setError(null)
+    } catch {
+      setError(t('matchReport.voteFailed'))
     } finally {
       setVoting(null)
     }
   }
 
-  const saveFor = async (player: MatchReportPlayer, goals: number, assists: number) => {
-    apply(
-      await api<MatchReport>(`${base}/players/${player.userId}`, {
-        method: 'PUT',
-        body: { goals, assists },
-      }),
-    )
+  const draftFor = (player: MatchReportPlayer) =>
+    drafts[player.userId] ?? { goals: player.goals, assists: player.assists }
+
+  /**
+   * Coach scoresheet: update the number on screen at once, and send saves for
+   * a player one at a time with the latest numbers, so quick taps are never
+   * lost or overwritten by an older reply.
+   */
+  const changeFor = (player: MatchReportPlayer, next: { goals: number; assists: number }) => {
+    setDrafts((prev) => ({ ...prev, [player.userId]: next }))
+    pending.current[player.userId] = next
+    if (!inFlight.current[player.userId]) void flushFor(player.userId)
+  }
+
+  const flushFor = async (userId: string) => {
+    inFlight.current[userId] = true
+    try {
+      while (pending.current[userId]) {
+        const body = pending.current[userId]!
+        pending.current[userId] = null
+        const next = await api<MatchReport>(`${base}/players/${userId}`, { method: 'PUT', body })
+        // Only adopt the server's view once nothing newer is waiting.
+        if (!pending.current[userId]) {
+          apply(next)
+          setDrafts((prev) => {
+            const rest = { ...prev }
+            delete rest[userId]
+            return rest
+          })
+        }
+      }
+      setError(null)
+    } catch {
+      pending.current[userId] = null
+      setDrafts((prev) => {
+        const rest = { ...prev }
+        delete rest[userId]
+        return rest
+      })
+      setError(t('matchReport.saveFailed'))
+    } finally {
+      inFlight.current[userId] = false
+    }
   }
 
   return (
@@ -135,9 +202,19 @@ export function MatchReportPanel({ clubId, eventId, locale }: Props) {
             )}
           </View>
         </SectionGroup>
+      ) : report.myUserId && beforeFullTime ? (
+        <Text variant="footnote" color="secondary">
+          {t('matchReport.opensAfter')}
+        </Text>
       ) : report.myUserId && !report.isOpen ? (
         <Text variant="footnote" color="secondary">
           {t('matchReport.closedForYou')}
+        </Text>
+      ) : null}
+
+      {error ? (
+        <Text variant="footnote" color="error" accessibilityLiveRegion="polite" testID="match-report-error">
+          {error}
         </Text>
       ) : null}
 
@@ -264,14 +341,14 @@ export function MatchReportPanel({ clubId, eventId, locale }: Props) {
                   <Stepper
                     bare
                     label={`${player.name}, ${t('matchReport.goals')}`}
-                    value={player.goals}
-                    onChange={(goals) => void saveFor(player, goals, player.assists)}
+                    value={draftFor(player).goals}
+                    onChange={(goals) => changeFor(player, { ...draftFor(player), goals })}
                   />
                   <Stepper
                     bare
                     label={`${player.name}, ${t('matchReport.assists')}`}
-                    value={player.assists}
-                    onChange={(assists) => void saveFor(player, player.goals, assists)}
+                    value={draftFor(player).assists}
+                    onChange={(assists) => changeFor(player, { ...draftFor(player), assists })}
                   />
                 </View>
               ))}
@@ -301,7 +378,7 @@ function Stepper({
   const { t } = useTranslation()
   const c = useClubColors()
   const button = (delta: number, icon: string, a11y: string) => {
-    const next = Math.max(0, Math.min(20, value + delta))
+    const next = Math.max(0, Math.min(MATCH_REPORT_MAX_PER_PLAYER, value + delta))
     const disabled = next === value
     return (
       <Pressable
@@ -337,6 +414,7 @@ function Stepper({
       <Text
         variant="data"
         style={bare ? styles.stepValueBare : styles.stepValue}
+        maxFontSizeMultiplier={bare ? 1.3 : 1.6}
         accessibilityLabel={`${label}: ${value}`}
         testID={testID}
       >
