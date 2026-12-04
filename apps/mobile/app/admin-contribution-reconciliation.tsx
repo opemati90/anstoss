@@ -481,7 +481,15 @@ export default function AdminContributionReconciliationScreen() {
 }
 
 const styles = StyleSheet.create({
-  content: { padding: space.md, gap: space.lg, paddingBottom: space['3xl'] },
+  // Explicit sides: Screen sets paddingHorizontal: 0 when padded is off, and
+  // React Native lets that win over a shorthand `padding`, which left this
+  // screen's text flush against the screen edges.
+  content: {
+    paddingHorizontal: space.md,
+    paddingTop: space.md,
+    paddingBottom: space['3xl'],
+    gap: space.lg,
+  },
   intro: { gap: space.sm },
   loader: { marginTop: space.xl },
   section: { marginHorizontal: 0 },

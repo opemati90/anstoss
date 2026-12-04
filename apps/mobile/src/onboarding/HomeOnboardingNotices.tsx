@@ -157,7 +157,9 @@ export function ClubFinishingHome({ claimId }: { claimId: string }) {
         {failed ? t('onboardingFlow.home.finishingFailed') : t('onboardingFlow.home.finishingBody')}
       </Text>
       {busy ? <ActivityIndicator color={c.primary} /> : null}
-      {failed ? (
+      {/* Always offer a way forward once the attempt has ended, so this can
+          never be a screen with nothing to tap. */}
+      {!busy ? (
         <Button
           label={t('onboardingFlow.common.retry')}
           onPress={() => void finish()}
