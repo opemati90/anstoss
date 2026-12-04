@@ -359,6 +359,43 @@ describe('useChat', () => {
     await waitFor(() => expect(result.current.messages[0]?.id).toBe('initial'))
   })
 
+  it('keeps the thread on screen when the server refuses history for pace', async () => {
+    const { result } = renderHook(() =>
+      useChat({
+        clubId: 'club-1',
+        teamId: 'team-1',
+        channelId: 'ch-1',
+        token: 'token-1',
+        userId: 'user-1',
+        apiUrl: 'http://api.test',
+      }),
+    )
+    act(() => {
+      socket.connected = true
+      socket.trigger('connect')
+    })
+    await waitFor(() => expect(result.current.messages[0]?.id).toBe('initial'))
+
+    // From here on the server answers every history request with a refusal.
+    const emit = socket.emit.getMockImplementation()!
+    socket.emit.mockImplementation((event: string, payload?: any, ack?: AckHandler) => {
+      if (event === 'history' && ack) {
+        ack({ event: 'error', data: { message: 'Too fast' } })
+        return socket
+      }
+      return emit(event, payload, ack)
+    })
+
+    // Loading older messages must not throw on a payload with no messages.
+    expect(() => act(() => result.current.loadMore())).not.toThrow()
+    await waitFor(() => expect(result.current.messages.map((m) => m.id)).toEqual(['initial']))
+
+    // A refresh that is refused keeps the thread and reports no error.
+    act(() => result.current.refreshHistory())
+    await waitFor(() => expect(result.current.messages.map((m) => m.id)).toEqual(['initial']))
+    expect(result.current.lastError).toBeNull()
+  })
+
   it('surfaces connection and send failures without throwing', async () => {
     const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {})
     const { result } = renderHook(() =>

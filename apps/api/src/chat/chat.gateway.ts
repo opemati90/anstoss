@@ -299,12 +299,15 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect, On
 
   private async isChatRateLimited(
     userId: string,
-    kind: 'channel' | 'dm' | 'search' | 'history' = 'channel',
+    kind: 'channel' | 'dm' | 'search' | 'history' | 'control' = 'channel',
   ): Promise<boolean> {
     const ttlMs = 60_000
     // Per user, per minute. Search and history are read-only but each one is
     // a database query a signed-in client could otherwise loop without bound.
-    const limit = { channel: 60, dm: 30, search: 30, history: 120 }[kind]
+    // 'control' covers joining rooms and marking as read: each is a database
+    // lookup or write. The ceiling is far above a reconnect that rejoins every
+    // team and channel, and far below a loop.
+    const limit = { channel: 60, dm: 30, search: 30, history: 120, control: 300 }[kind]
     const key = `chat:rate:${kind}:${userId}`
     if (this.rateLimitRedis) {
       try {
@@ -484,6 +487,9 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect, On
     if (!userId) {
       return { event: 'error', data: { message: 'Unauthorized' } }
     }
+    if (await this.isChatRateLimited(userId, 'control')) {
+      return { event: 'error', data: { message: 'Too fast' } }
+    }
     if (await this.isChatDisabled()) return this.chatDisabledError()
     if (!(await this.ensureAgeGate(client))) return this.ageGateError()
 
@@ -530,6 +536,9 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect, On
   ) {
     const userId = client.data.userId as string | undefined
     if (!userId) return { event: 'error', data: { message: 'Unauthorized' } }
+    if (await this.isChatRateLimited(userId, 'control')) {
+      return { event: 'error', data: { message: 'Too fast' } }
+    }
     if (await this.isChatDisabled()) return this.chatDisabledError()
     if (!(await this.ensureAgeGate(client))) return this.ageGateError()
     if (typeof data?.channelId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(data.channelId)) {
@@ -999,6 +1008,9 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect, On
     if (!userId) {
       return { event: 'error', data: { message: 'Unauthorized' } }
     }
+    if (await this.isChatRateLimited(userId, 'control')) {
+      return { event: 'error', data: { message: 'Too fast' } }
+    }
     if (await this.isChatDisabled()) return this.chatDisabledError()
     if (!(await this.ensureAgeGate(client))) return this.ageGateError()
     // Only channel-scoped streams carry an unread badge; skip the legacy
@@ -1120,6 +1132,9 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect, On
     const userId = client.data.userId as string | undefined
     if (!userId) {
       return { event: 'error', data: { message: 'Unauthorized' } }
+    }
+    if (await this.isChatRateLimited(userId, 'control')) {
+      return { event: 'error', data: { message: 'Too fast' } }
     }
     if (await this.isChatDisabled()) return this.chatDisabledError()
     if (!(await this.ensureAgeGate(client))) return this.ageGateError()
@@ -1432,6 +1447,9 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect, On
   ) {
     const userId = client.data.userId as string | undefined
     if (!userId) return
+    if (await this.isChatRateLimited(userId, 'control')) {
+      return { event: 'error', data: { message: 'Too fast' } }
+    }
     if (await this.isChatDisabled()) return this.chatDisabledError()
     if (!(await this.ensureAgeGate(client))) return this.ageGateError()
     if (!(await this.ensureDmAgeGate(client, data.conversationId))) return this.ageGateError()

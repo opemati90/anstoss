@@ -117,6 +117,13 @@ export function collectProductionEnvWarnings(env: NodeJS.ProcessEnv = process.en
     warnings.push('ADMIN_API_KEY should be at least 32 characters')
   }
 
+  const adminProxyKey = (env.ADMIN_PROXY_KEY ?? '').trim()
+  if (adminProxyKey.length < 32) {
+    warnings.push(
+      'ADMIN_PROXY_KEY is not set or shorter than 32 characters — everyone signing in through the admin console shares one rate-limit allowance',
+    )
+  }
+
   if (!(env.R2_QUARANTINE_BUCKET ?? '').trim()) {
     warnings.push('R2_QUARANTINE_BUCKET is not set — removed attachments may remain reachable via the public media bucket')
   }

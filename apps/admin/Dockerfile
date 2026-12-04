@@ -11,5 +11,8 @@ COPY src/ /usr/share/nginx/html/
 
 ENV PORT=8080
 ENV API_UPSTREAM=https://anstoss-api-production.up.railway.app
-ENV NGINX_ENVSUBST_FILTER="^(PORT|API_UPSTREAM)$"
+# Shared with the API (same value in its ADMIN_PROXY_KEY). Empty means the API
+# ignores the forwarded visitor address and falls back to this proxy's own.
+ENV ADMIN_PROXY_KEY=""
+ENV NGINX_ENVSUBST_FILTER="^(PORT|API_UPSTREAM|ADMIN_PROXY_KEY)$"
 EXPOSE 8080

@@ -234,6 +234,11 @@ export function useChat({ clubId, teamId, channelId, token, userId, apiUrl }: Us
       (response: ChatHistoryResponse) => {
         if (socketRef.current !== socket || !isCurrent(generation)) return
         setHistoryLoaded(true)
+        if (response?.event === 'error' && response.data?.message === 'Too fast') {
+          // Refused for pace, not for access: the thread is still theirs to
+          // read, so keep what is on screen. The next refresh loads it.
+          return
+        }
         if (response?.event === 'error') {
           if (__DEV__) console.warn('Chat history error:', response.data?.message)
           setLastError('history_error')

@@ -80,6 +80,7 @@ describe('ChatGateway per-user throttles', () => {
     ['history', 120],
     ['dm', 30],
     ['channel', 60],
+    ['control', 300],
   ] as const)('allows %s up to %d a minute and refuses the next one', async (kind, limit) => {
     const gateway = gatewayWithRedis(fakeRedis())
 

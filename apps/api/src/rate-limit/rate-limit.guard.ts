@@ -3,6 +3,7 @@ import { Reflector } from '@nestjs/core'
 import { Ratelimit } from '@upstash/ratelimit'
 import { Redis } from '@upstash/redis'
 import { RateLimitExceededError, RATE_LIMIT } from '@anstoss/shared'
+import { timingSafeEqual } from 'node:crypto'
 import { isIP } from 'node:net'
 import { verifySessionToken } from '../auth/otp/jwt.util'
 
@@ -387,16 +388,124 @@ export function getIpRateLimitIdentifier(request: {
   ip?: string
   socket?: { remoteAddress?: string }
 }) {
-  const railwayRealIp = process.env.RAILWAY_ENVIRONMENT_ID
-    ? readHeader(request.headers, 'x-real-ip')
-    : undefined
   const candidate =
-    (railwayRealIp && isIP(railwayRealIp) ? railwayRealIp : undefined) ||
+    resolveClientAddress(request.headers) ||
     request.ip ||
     request.socket?.remoteAddress ||
     'anonymous'
 
   return `anon:${rateLimitAddressKey(String(candidate))}`
+}
+
+/**
+ * The real caller's address, taken only from sources that cannot be forged.
+ *
+ * 1. Railway's edge sets X-Real-IP itself, so on Railway it is the address
+ *    that connected to the edge.
+ * 2. When that address is one of Cloudflare's, the request came through our
+ *    Cloudflare zone and the caller is in CF-Connecting-IP. A caller hitting
+ *    Railway directly cannot use this: their X-Real-IP is their own address,
+ *    not Cloudflare's, so a CF-Connecting-IP they send is ignored.
+ * 3. The admin console proxies sign-in for every admin from one server. It
+ *    forwards the visitor's address together with a shared secret; without
+ *    the secret the forwarded address is ignored.
+ */
+export function resolveClientAddress(
+  headers: Record<string, string | string[] | undefined> | undefined,
+  env: NodeJS.ProcessEnv = process.env,
+): string | undefined {
+  if (!env.RAILWAY_ENVIRONMENT_ID) return undefined
+  const edgeAddress = validAddress(readHeader(headers, 'x-real-ip'))
+  if (!edgeAddress) return undefined
+
+  const proxyKey = (env.ADMIN_PROXY_KEY ?? '').trim()
+  const presentedKey = readHeader(headers, 'x-anstoss-proxy-key') ?? ''
+  if (proxyKey.length >= 32 && safeEqual(presentedKey, proxyKey)) {
+    const forwarded = validAddress(readHeader(headers, 'x-anstoss-proxy-client-ip'))
+    if (forwarded) return forwarded
+  }
+
+  if (isCloudflareAddress(edgeAddress)) {
+    return validAddress(readHeader(headers, 'cf-connecting-ip')) ?? edgeAddress
+  }
+  return edgeAddress
+}
+
+function validAddress(value: string | undefined): string | undefined {
+  const trimmed = value?.trim()
+  return trimmed && isIP(trimmed) ? trimmed : undefined
+}
+
+function safeEqual(a: string, b: string): boolean {
+  const left = Buffer.from(a)
+  const right = Buffer.from(b)
+  return left.length === right.length && timingSafeEqual(left, right)
+}
+
+/** Cloudflare's published edge ranges (https://www.cloudflare.com/ips/). */
+const CLOUDFLARE_IPV4_RANGES: ReadonlyArray<readonly [string, number]> = [
+  ['173.245.48.0', 20],
+  ['103.21.244.0', 22],
+  ['103.22.200.0', 22],
+  ['103.31.4.0', 22],
+  ['141.101.64.0', 18],
+  ['108.162.192.0', 18],
+  ['190.93.240.0', 20],
+  ['188.114.96.0', 20],
+  ['197.234.240.0', 22],
+  ['198.41.128.0', 17],
+  ['162.158.0.0', 15],
+  ['104.16.0.0', 13],
+  ['104.24.0.0', 14],
+  ['172.64.0.0', 13],
+  ['131.0.72.0', 22],
+]
+const CLOUDFLARE_IPV6_RANGES: ReadonlyArray<readonly [string, number]> = [
+  ['2400:cb00::', 32],
+  ['2606:4700::', 32],
+  ['2803:f800::', 32],
+  ['2405:b500::', 32],
+  ['2405:8100::', 32],
+  ['2a06:98c0::', 29],
+  ['2c0f:f248::', 32],
+]
+
+export function isCloudflareAddress(address: string): boolean {
+  const mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i.exec(address.trim())
+  const value = mapped ? mapped[1] : address.trim()
+  if (isIP(value) === 4) {
+    const bits = ipv4ToBits(value)
+    return CLOUDFLARE_IPV4_RANGES.some(([base, prefix]) => bits.startsWith(ipv4ToBits(base).slice(0, prefix)))
+  }
+  if (isIP(value) === 6) {
+    const bits = ipv6ToBits(value)
+    return CLOUDFLARE_IPV6_RANGES.some(([base, prefix]) => bits.startsWith(ipv6ToBits(base).slice(0, prefix)))
+  }
+  return false
+}
+
+function ipv4ToBits(address: string): string {
+  return address
+    .split('.')
+    .map((octet) => Number(octet).toString(2).padStart(8, '0'))
+    .join('')
+}
+
+function ipv6Groups(address: string): string[] {
+  const raw = address.trim().toLowerCase().replace(/%.*$/, '')
+  const [head, tail] = raw.split('::')
+  const leading = head ? head.split(':') : []
+  const trailing = tail ? tail.split(':') : []
+  return raw.includes('::')
+    ? [...leading, ...Array(Math.max(0, 8 - leading.length - trailing.length)).fill('0'), ...trailing]
+    : leading
+}
+
+function ipv6ToBits(address: string): string {
+  return ipv6Groups(address)
+    .slice(0, 8)
+    .map((group) => parseInt(group || '0', 16).toString(2).padStart(16, '0'))
+    .join('')
 }
 
 /**
@@ -410,12 +519,7 @@ export function rateLimitAddressKey(address: string): string {
   const mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/.exec(raw)
   if (mapped) return mapped[1]
   if (isIP(raw) !== 6) return raw
-  const [head, tail] = raw.split('::')
-  const leading = head ? head.split(':') : []
-  const trailing = tail ? tail.split(':') : []
-  const groups = raw.includes('::')
-    ? [...leading, ...Array(Math.max(0, 8 - leading.length - trailing.length)).fill('0'), ...trailing]
-    : leading
+  const groups = ipv6Groups(raw)
   const network = groups.slice(0, 4).map((group) => group.replace(/^0+(?=.)/, ''))
   return `${network.join(':')}::/64`
 }
