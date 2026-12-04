@@ -25,6 +25,31 @@ export type FormationSlot = {
  * Slot layouts for the supported formations. Coords are home-team
  * perspective (depth=0 sits on the home goal line).
  */
+const slot = (
+  id: string,
+  position: FormationSlot['position'],
+  depth: number,
+  lateral: number,
+): FormationSlot => ({ id, position, depth, lateral })
+
+const GOALKEEPER = slot('GK', 'GK', 0.05, 0.5)
+const BACK_FOUR = [
+  slot('LB', 'DEF', 0.22, 0.15),
+  slot('LCB', 'DEF', 0.18, 0.38),
+  slot('RCB', 'DEF', 0.18, 0.62),
+  slot('RB', 'DEF', 0.22, 0.85),
+]
+const BACK_THREE = [
+  slot('LCB', 'DEF', 0.2, 0.3),
+  slot('CB', 'DEF', 0.18, 0.5),
+  slot('RCB', 'DEF', 0.2, 0.7),
+]
+const BACK_FIVE = [
+  slot('LWB', 'DEF', 0.25, 0.1),
+  ...BACK_THREE,
+  slot('RWB', 'DEF', 0.25, 0.9),
+]
+
 export const FORMATIONS: Record<string, FormationSlot[]> = {
   '4-4-2': [
     { id: 'GK', position: 'GK', depth: 0.05, lateral: 0.5 },
@@ -90,6 +115,118 @@ export const FORMATIONS: Record<string, FormationSlot[]> = {
     { id: 'RCM', position: 'MID', depth: 0.5, lateral: 0.68 },
     { id: 'LST', position: 'ATT', depth: 0.82, lateral: 0.4 },
     { id: 'RST', position: 'ATT', depth: 0.82, lateral: 0.6 },
+  ],
+  '4-1-4-1': [
+    GOALKEEPER,
+    ...BACK_FOUR,
+    slot('CDM', 'MID', 0.37, 0.5),
+    slot('LM', 'MID', 0.58, 0.13),
+    slot('LCM', 'MID', 0.55, 0.37),
+    slot('RCM', 'MID', 0.55, 0.63),
+    slot('RM', 'MID', 0.58, 0.87),
+    slot('ST', 'ATT', 0.85, 0.5),
+  ],
+  '4-4-1-1': [
+    GOALKEEPER,
+    ...BACK_FOUR,
+    slot('LM', 'MID', 0.48, 0.15),
+    slot('LCM', 'MID', 0.45, 0.4),
+    slot('RCM', 'MID', 0.45, 0.6),
+    slot('RM', 'MID', 0.48, 0.85),
+    slot('CF', 'ATT', 0.68, 0.5),
+    slot('ST', 'ATT', 0.86, 0.5),
+  ],
+  '4-1-2-1-2': [
+    GOALKEEPER,
+    ...BACK_FOUR,
+    slot('CDM', 'MID', 0.36, 0.5),
+    slot('LCM', 'MID', 0.5, 0.3),
+    slot('RCM', 'MID', 0.5, 0.7),
+    slot('CAM', 'MID', 0.64, 0.5),
+    slot('LST', 'ATT', 0.84, 0.4),
+    slot('RST', 'ATT', 0.84, 0.6),
+  ],
+  '4-2-2-2': [
+    GOALKEEPER,
+    ...BACK_FOUR,
+    slot('LDM', 'MID', 0.4, 0.38),
+    slot('RDM', 'MID', 0.4, 0.62),
+    slot('LAM', 'MID', 0.62, 0.2),
+    slot('RAM', 'MID', 0.62, 0.8),
+    slot('LST', 'ATT', 0.84, 0.4),
+    slot('RST', 'ATT', 0.84, 0.6),
+  ],
+  '4-5-1': [
+    GOALKEEPER,
+    ...BACK_FOUR,
+    slot('LM', 'MID', 0.5, 0.12),
+    slot('LCM', 'MID', 0.48, 0.32),
+    slot('CM', 'MID', 0.45, 0.5),
+    slot('RCM', 'MID', 0.48, 0.68),
+    slot('RM', 'MID', 0.5, 0.88),
+    slot('ST', 'ATT', 0.85, 0.5),
+  ],
+  '4-3-2-1': [
+    GOALKEEPER,
+    ...BACK_FOUR,
+    slot('LCM', 'MID', 0.45, 0.3),
+    slot('CM', 'MID', 0.42, 0.5),
+    slot('RCM', 'MID', 0.45, 0.7),
+    slot('LAM', 'ATT', 0.66, 0.35),
+    slot('RAM', 'ATT', 0.66, 0.65),
+    slot('ST', 'ATT', 0.86, 0.5),
+  ],
+  '4-6-0': [
+    GOALKEEPER,
+    ...BACK_FOUR,
+    slot('LDM', 'MID', 0.38, 0.38),
+    slot('RDM', 'MID', 0.38, 0.62),
+    slot('LM', 'MID', 0.6, 0.12),
+    slot('LAM', 'ATT', 0.66, 0.36),
+    slot('RAM', 'ATT', 0.66, 0.64),
+    slot('RM', 'MID', 0.6, 0.88),
+  ],
+  '3-4-3': [
+    GOALKEEPER,
+    ...BACK_THREE,
+    slot('LM', 'MID', 0.48, 0.12),
+    slot('LCM', 'MID', 0.45, 0.38),
+    slot('RCM', 'MID', 0.45, 0.62),
+    slot('RM', 'MID', 0.48, 0.88),
+    slot('LW', 'ATT', 0.8, 0.18),
+    slot('ST', 'ATT', 0.86, 0.5),
+    slot('RW', 'ATT', 0.8, 0.82),
+  ],
+  '3-4-2-1': [
+    GOALKEEPER,
+    ...BACK_THREE,
+    slot('LWB', 'MID', 0.46, 0.12),
+    slot('LCM', 'MID', 0.44, 0.38),
+    slot('RCM', 'MID', 0.44, 0.62),
+    slot('RWB', 'MID', 0.46, 0.88),
+    slot('LAM', 'ATT', 0.66, 0.33),
+    slot('RAM', 'ATT', 0.66, 0.67),
+    slot('ST', 'ATT', 0.86, 0.5),
+  ],
+  '3-4-1-2': [
+    GOALKEEPER,
+    ...BACK_THREE,
+    slot('LM', 'MID', 0.46, 0.12),
+    slot('LCM', 'MID', 0.44, 0.38),
+    slot('RCM', 'MID', 0.44, 0.62),
+    slot('RM', 'MID', 0.46, 0.88),
+    slot('CAM', 'MID', 0.64, 0.5),
+    slot('LST', 'ATT', 0.84, 0.4),
+    slot('RST', 'ATT', 0.84, 0.6),
+  ],
+  '5-4-1': [
+    GOALKEEPER,
+    ...BACK_FIVE,
+    slot('LM', 'MID', 0.5, 0.15),
+    slot('LCM', 'MID', 0.47, 0.38),
+    slot('RCM', 'MID', 0.47, 0.62),
+    slot('RM', 'MID', 0.5, 0.85),
+    slot('ST', 'ATT', 0.84, 0.5),
   ],
 }
 

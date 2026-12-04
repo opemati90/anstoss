@@ -2,7 +2,7 @@ import { useMemo } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
 import { useTranslation } from 'react-i18next'
 import type { EventRsvpEntry, EventSquadMember } from '@anstoss/shared'
-import { Avatar, Button, getInitials, SectionGroup, Text } from '../ui'
+import { Avatar, Button, getInitials, Icon, SectionGroup, Text } from '../ui'
 import { useClubColors } from '../../context/ClubThemeContext'
 import { SPACING_LG, SPACING_MD, SPACING_SM, SPACING_XXS } from '../../theme/tokens'
 import { reasonLabel } from './eventFormat'
@@ -185,21 +185,32 @@ export function ResponsesPanel({
                     </Text>
                   ) : null}
                 </View>
-                <Text
-                  variant="footnote"
-                  weight="semibold"
-                  numberOfLines={1}
-                  color={
-                    person.status === 'YES'
-                      ? c.primary
-                      : person.status === 'OPEN'
-                        ? c.textSecondary
-                        : c.textPrimary
-                  }
-                  style={styles.status}
-                >
-                  {status}
-                </Text>
+                {/* Answers are symbols, like the control they were given with.
+                    Only an open reply is spelled out: it is the one to act on. */}
+                <View style={styles.status}>
+                  {person.status === 'NO' && person.reason ? (
+                    <Text variant="footnote" color="secondary" numberOfLines={1} style={styles.reason}>
+                      {person.reason}
+                    </Text>
+                  ) : null}
+                  {person.status === 'OPEN' ? (
+                    <Text variant="footnote" weight="semibold" color="secondary" numberOfLines={1}>
+                      {status}
+                    </Text>
+                  ) : (
+                    <Icon
+                      name={
+                        person.status === 'YES'
+                          ? 'checkmark'
+                          : person.status === 'MAYBE'
+                            ? 'questionmark'
+                            : 'xmark'
+                      }
+                      size={20}
+                      color={person.status === 'YES' ? c.primary : c.textSecondary}
+                    />
+                  )}
+                </View>
               </View>
             )
           })}
@@ -253,5 +264,6 @@ const styles = StyleSheet.create({
     paddingVertical: SPACING_SM,
   },
   rowText: { flex: 1, minWidth: 0, gap: SPACING_XXS },
-  status: { maxWidth: '45%', textAlign: 'right' },
+  status: { maxWidth: '45%', flexDirection: 'row', alignItems: 'center', gap: SPACING_SM },
+  reason: { flexShrink: 1, textAlign: 'right' },
 })

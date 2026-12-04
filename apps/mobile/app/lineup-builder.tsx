@@ -53,8 +53,34 @@ import type { EventDetail, EventFeedItem, EventLineup, EventSquad } from '@ansto
 import { eventDisplayTitle } from '../src/components/events/eventFormat'
 import { getAppLanguage, getAppLocale } from '../src/i18n'
 
-// Design 14's four formation tabs, in its order.
-const FORMATION_OPTIONS = ['4-2-3-1', '4-4-2', '4-3-3', '3-5-2'] as const
+// Every system a coach can pick. The four most played sit on the screen as
+// chips; the rest are one tap away in a sheet, grouped by the back line.
+/**
+ * Whether the player said they can play. In amateur football anyone can end up
+ * anywhere (today's striker is tomorrow's keeper), so the picker shows the
+ * whole squad; this only orders it and labels each name.
+ */
+type Reply = 'YES' | 'MAYBE' | 'OPEN' | 'NO'
+type SquadEntry = SquadPlayer & { reply: Reply }
+
+const FORMATION_OPTIONS = [
+  '4-2-3-1',
+  '4-4-2',
+  '4-3-3',
+  '3-5-2',
+  '4-1-4-1',
+  '4-4-1-1',
+  '4-1-2-1-2',
+  '4-2-2-2',
+  '4-5-1',
+  '4-3-2-1',
+  '3-4-3',
+  '3-4-2-1',
+  '3-4-1-2',
+  '5-3-2',
+  '5-4-1',
+  '4-6-0',
+] as const
 type FormationKey = (typeof FORMATION_OPTIONS)[number]
 
 const withAlpha = hexToRgba
@@ -81,7 +107,8 @@ export default function LineupBuilderScreen() {
   const eventId = event?.id ?? routeEventId
   const teamId = event?.teamId ?? routeTeamId ?? activeTeamId
 
-  const [squad, setSquad] = useState<SquadPlayer[]>([])
+  const [squad, setSquad] = useState<SquadEntry[]>([])
+  const [benchPickerOpen, setBenchPickerOpen] = useState(false)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [formation, setFormation] = useState<FormationKey>('4-2-3-1')
@@ -150,32 +177,29 @@ export default function LineupBuilderScreen() {
           ? api<EventLineup | null>(`/clubs/${clubId}/events/${detail.id}/lineup`).catch(() => null)
           : Promise.resolve(null),
       ])
-      const poolIds = kader
-        ? kader.nominatedUserIds.length
-          ? new Set(kader.nominatedUserIds)
-          : new Set(kader.candidates.filter((m) => m.rsvp === 'YES').map((m) => m.userId))
-        : null
+      // Who counts as available: the coach's nomination when there is one,
+      // otherwise everyone who answered with a tick.
+      const nominated = new Set(kader?.nominatedUserIds ?? [])
+      const replyFor = (userId: string, rsvp: string | null | undefined): Reply => {
+        if (nominated.size > 0) return nominated.has(userId) ? 'YES' : rsvp === 'NO' ? 'NO' : 'OPEN'
+        return rsvp === 'YES' || rsvp === 'MAYBE' || rsvp === 'NO' ? rsvp : 'OPEN'
+      }
       const statsById = new Map((stats ?? []).map((player) => [player.userId, player]))
-      const pool: SquadPlayer[] =
-        poolIds && poolIds.size > 0
-          ? Array.from(poolIds).map(
-              (userId) =>
-                statsById.get(userId) ?? {
-                  userId,
-                  name:
-                    kader?.candidates.find((m) => m.userId === userId)?.name ??
-                    detail?.members.find((m) => m.userId === userId)?.name ??
-                    '',
-                  jerseyNumber:
-                    kader?.candidates.find((m) => m.userId === userId)?.jerseyNumber ?? null,
-                  position: 'MID',
-                  attendance: 0.5,
-                  minutesShare: 0.5,
-                  unavailable: false,
-                },
-            )
-          : (stats ?? [])
-      setSquad(pool.filter((player) => player.name))
+      const everyone: SquadEntry[] = kader
+        ? kader.candidates.map((member) => ({
+            ...(statsById.get(member.userId) ?? {
+              userId: member.userId,
+              name: member.name ?? '',
+              jerseyNumber: member.jerseyNumber ?? null,
+              position: 'MID' as const,
+              attendance: 0.5,
+              minutesShare: 0.5,
+              unavailable: false,
+            }),
+            reply: replyFor(member.userId, member.rsvp),
+          }))
+        : (stats ?? []).map((player) => ({ ...player, reply: 'YES' as const }))
+      setSquad(everyone.filter((player) => player.name))
       setSavedLineup(lineup ?? null)
     } catch {
       setSquad([])
@@ -191,15 +215,17 @@ export default function LineupBuilderScreen() {
   const slots = FORMATIONS[formation]
 
   const playersById = useMemo(() => new Map(squad.map((p) => [p.userId, p])), [squad])
+  // The automatic suggestion only uses players who said they can play.
+  const confirmed = useMemo(() => squad.filter((p) => p.reply === 'YES'), [squad])
 
   const applySuggestion = useCallback(() => {
-    const result = suggestLineup(formation, squad)
+    const result = suggestLineup(formation, confirmed)
     if (!result) return
     setXi(result.xi)
     setBench(result.bench)
     setHint(result.rotationHint)
     setHintDismissed(false)
-  }, [formation, squad])
+  }, [formation, confirmed])
 
   // Auto-fill on first load: a saved lineup wins, otherwise the fair
   // suggestion. Later formation changes are the coach's call.
@@ -243,22 +269,47 @@ export default function LineupBuilderScreen() {
 
   const usedIds = useMemo(() => new Set(Object.values(xi)), [xi])
 
-  const eligibleForSlot = useCallback(
-    (slot: FormationSlot | null): SquadPlayer[] => {
+  /**
+   * The whole squad for one spot, in four groups: free and available, already
+   * placed elsewhere (tapping moves them here), not confirmed yet, and not
+   * going. Position only orders a group, it never hides anyone.
+   */
+  const pickerGroups = useCallback(
+    (slot: FormationSlot | null) => {
       if (!slot) return []
-      const sameSlotId = xi[slot.id]
-      return squad
-        .slice()
-        .sort((a, b) => {
-          // pinned: same-position candidates first, then fairness desc.
-          const aSame = a.position === slot.position ? 1 : 0
-          const bSame = b.position === slot.position ? 1 : 0
-          if (aSame !== bSame) return bSame - aSame
-          return fairnessScore(b) - fairnessScore(a)
-        })
-        .filter((p) => !usedIds.has(p.userId) || p.userId === sameSlotId)
+      const byFit = (a: SquadEntry, b: SquadEntry) => {
+        const aSame = a.position === slot.position ? 1 : 0
+        const bSame = b.position === slot.position ? 1 : 0
+        if (aSame !== bSame) return bSame - aSame
+        return fairnessScore(b) - fairnessScore(a)
+      }
+      const here = xi[slot.id]
+      const placedElsewhere = (p: SquadEntry) => usedIds.has(p.userId) && p.userId !== here
+      const groups: Array<{ key: string; players: SquadEntry[] }> = [
+        {
+          key: 'available',
+          players: squad.filter((p) => p.reply === 'YES' && !placedElsewhere(p)).sort(byFit),
+        },
+        { key: 'placed', players: squad.filter(placedElsewhere).sort(byFit) },
+        {
+          key: 'unconfirmed',
+          players: squad
+            .filter((p) => (p.reply === 'MAYBE' || p.reply === 'OPEN') && !placedElsewhere(p))
+            .sort(byFit),
+        },
+        {
+          key: 'notGoing',
+          players: squad.filter((p) => p.reply === 'NO' && !placedElsewhere(p)).sort(byFit),
+        },
+      ]
+      return groups.filter((group) => group.players.length > 0)
     },
     [squad, xi, usedIds],
+  )
+
+  const slotOf = useCallback(
+    (userId: string) => Object.keys(xi).find((slotId) => xi[slotId] === userId) ?? null,
+    [xi],
   )
 
   const assignToSlot = (slotId: string, userId: string) => {
@@ -284,7 +335,7 @@ export default function LineupBuilderScreen() {
   const toggleBench = (userId: string) => {
     if (usedIds.has(userId)) return
     setBench((prev) =>
-      prev.includes(userId) ? prev.filter((id) => id !== userId) : [...prev, userId].slice(0, 7),
+      prev.includes(userId) ? prev.filter((id) => id !== userId) : [...prev, userId].slice(0, MAX_BENCH),
     )
   }
 
@@ -491,10 +542,26 @@ export default function LineupBuilderScreen() {
       (SPACING_XXXL + insets.bottom),
   )
 
+  // Everyone not starting, for the substitutes sheet. Players already on the
+  // bench stay listed so they can be taken off again.
+  const benchGroups = (
+    [
+      { key: 'available', players: squad.filter((p) => p.reply === 'YES') },
+      { key: 'unconfirmed', players: squad.filter((p) => p.reply === 'MAYBE' || p.reply === 'OPEN') },
+      { key: 'notGoing', players: squad.filter((p) => p.reply === 'NO') },
+    ] as const
+  )
+    .map((group) => ({
+      key: group.key,
+      players: group.players
+        .filter((p) => !usedIds.has(p.userId))
+        .sort((a, b) => fairnessScore(b) - fairnessScore(a)),
+    }))
+    .filter((group) => group.players.length > 0)
+
   const benchPlayers = bench
     .map((id) => playersById.get(id))
-    .filter((p): p is SquadPlayer => Boolean(p))
-  const pool = squad.filter((p) => !usedIds.has(p.userId) && !bench.includes(p.userId))
+    .filter((p): p is SquadEntry => Boolean(p))
 
   return (
     <View style={[styles.root, { backgroundColor: stageBg }]}>
@@ -542,10 +609,14 @@ export default function LineupBuilderScreen() {
         showsVerticalScrollIndicator={false}
       >
         {/* Formation picker */}
-        <View
-          style={styles.formationRow}
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={styles.formationScroller}
+          contentContainerStyle={styles.formationRow}
           accessibilityRole="tablist"
           accessibilityLabel={t('lineup.shareFormationLabel', { defaultValue: 'Formation' })}
+          testID="lineup-formations"
         >
           {FORMATION_OPTIONS.map((option) => {
             const active = formation === option
@@ -575,7 +646,7 @@ export default function LineupBuilderScreen() {
               </Pressable>
             )
           })}
-        </View>
+        </ScrollView>
 
         {/* Pitch */}
         <View style={[styles.pitch, { backgroundColor: c.primary, height: pitchHeight }]}>
@@ -684,16 +755,7 @@ export default function LineupBuilderScreen() {
                 : null}
             </Text>
           </View>
-          {benchPlayers.length === 0 ? (
-            <View style={[styles.benchEmpty, { backgroundColor: stageTile }]}>
-              <Text variant="footnote" align="center" style={{ color: stageMuted }}>
-                {t('lineup.benchEmpty', {
-                  defaultValue: 'Tap a player below to add them to the bench.',
-                })}
-              </Text>
-            </View>
-          ) : (
-            <View style={styles.benchGrid}>
+          <View style={styles.benchGrid}>
               {benchPlayers.map((p) => (
                 <Pressable
                   key={p.userId}
@@ -727,8 +789,31 @@ export default function LineupBuilderScreen() {
                   </Text>
                 </Pressable>
               ))}
-            </View>
-          )}
+            {benchPlayers.length < MAX_BENCH ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={t('lineup.addSubstitutes', { defaultValue: 'Add substitutes' })}
+                onPress={() => setBenchPickerOpen(true)}
+                testID="lineup-bench-add"
+                style={({ pressed }) => [
+                  styles.benchTile,
+                  styles.benchAdd,
+                  { borderColor: stageLine },
+                  pressed && { opacity: 0.6 },
+                ]}
+              >
+                <Icon name="plus" size={20} color={c.accent} />
+                <Text
+                  variant="caption1"
+                  numberOfLines={1}
+                  style={[styles.benchName, { color: stageMuted }]}
+                  maxFontSizeMultiplier={1.2}
+                >
+                  {t('lineup.addShort', { defaultValue: 'Add' })}
+                </Text>
+              </Pressable>
+            ) : null}
+          </View>
         </View>
 
         {/* Below design 14's first screen: count, share, suggestion, fairness. */}
@@ -790,61 +875,6 @@ export default function LineupBuilderScreen() {
           </Animated.View>
         ) : null}
 
-        {/* Squad pool (people not in XI or bench) */}
-        {pool.length > 0 ? (
-          <View style={styles.section}>
-            <Text variant="label" style={{ color: stageMuted }}>
-              {t('lineup.squadLabel', { defaultValue: 'SQUAD' })}
-            </Text>
-            <View style={[styles.poolGroup, { backgroundColor: stageTile }]}>
-              {pool.map((p, idx) => (
-                <Pressable
-                  key={p.userId}
-                  accessibilityRole="button"
-                  accessibilityLabel={t('lineup.addToBench', {
-                    defaultValue: 'Add {{name}} to bench',
-                    name: p.name,
-                  })}
-                  accessibilityState={{ disabled: p.unavailable }}
-                  disabled={p.unavailable}
-                  onPress={() => toggleBench(p.userId)}
-                  style={({ pressed }) => [
-                    styles.row,
-                    idx < pool.length - 1 && {
-                      borderBottomWidth: hairline,
-                      borderBottomColor: stageLine,
-                    },
-                    pressed && { opacity: 0.6 },
-                    p.unavailable && { opacity: 0.5 },
-                  ]}
-                >
-                  <View style={[styles.avatar, { backgroundColor: stageTile }]}>
-                    <Text variant="data" style={[styles.avatarText, { color: stageFg }]} maxFontSizeMultiplier={1}>
-                      {p.jerseyNumber != null ? String(p.jerseyNumber) : initialsOf(p.name)}
-                    </Text>
-                  </View>
-                  <View style={styles.rowCopy}>
-                    <Text variant="subheadline" weight="semibold" numberOfLines={1} style={{ color: stageFg }}>
-                      {p.name}
-                    </Text>
-                    <Text variant="caption1" numberOfLines={1} style={{ color: stageMuted }}>
-                      {[
-                        `${Math.round(p.attendance * 100)}% ${t('lineup.attendShort', { defaultValue: 'att' })}`,
-                        `${Math.round(p.minutesShare * 100)}% ${t('lineup.minsShort', { defaultValue: 'mins' })}`,
-                        p.position,
-                        p.unavailable ? t('lineup.injuredTag', { defaultValue: 'unavailable' }) : null,
-                      ]
-                        .filter(Boolean)
-                        .join(' · ')}
-                    </Text>
-                  </View>
-                  <Icon name="plus" size={18} color={p.unavailable ? stageMuted : c.accent} />
-                </Pressable>
-              ))}
-            </View>
-          </View>
-        ) : null}
-
         <Text variant="caption1" align="center" style={{ color: stageMuted }}>
           {t('lineup.footer', {
             defaultValue:
@@ -852,6 +882,86 @@ export default function LineupBuilderScreen() {
           })}
         </Text>
       </ScrollView>
+
+      {/* Substitutes: the rest of the squad, add or remove with one tap */}
+      <BottomSheet visible={benchPickerOpen} onClose={() => setBenchPickerOpen(false)}>
+        <View style={styles.pickerInner}>
+          <ScrollView contentContainerStyle={styles.pickerContent} showsVerticalScrollIndicator={false}>
+            <Text variant="title3" color="primary" weight="bold" style={styles.sheetTitle}>
+              {t('lineup.benchSheetTitle', {
+                count: benchPlayers.length,
+                max: MAX_BENCH,
+                defaultValue: 'Substitutes · {{count}} of {{max}}',
+              })}
+            </Text>
+            {benchGroups.map((group) => (
+              <View key={group.key} style={styles.sheetGap}>
+                <Text variant="label" color="secondary" style={styles.pickerGroupTitle}>
+                  {t(`lineup.pickerGroup.${group.key}`)}
+                </Text>
+                <View style={[styles.sheetGroup, { backgroundColor: c.background }]}>
+                  {group.players.map((p, idx, arr) => {
+                    const onBench = bench.includes(p.userId)
+                    const full = !onBench && benchPlayers.length >= MAX_BENCH
+                    return (
+                      <Pressable
+                        key={p.userId}
+                        accessibilityRole="checkbox"
+                        accessibilityLabel={p.name}
+                        accessibilityState={{ checked: onBench, disabled: full }}
+                        disabled={full}
+                        onPress={() => toggleBench(p.userId)}
+                        style={({ pressed }) => [
+                          styles.row,
+                          idx < arr.length - 1 && {
+                            borderBottomWidth: hairline,
+                            borderBottomColor: c.borderSubtle,
+                          },
+                          pressed && { opacity: 0.6 },
+                          (full || p.reply === 'NO') && { opacity: 0.5 },
+                        ]}
+                      >
+                        <View style={[styles.avatar, { backgroundColor: c.surfaceMuted }]}>
+                          <Text variant="data" style={styles.avatarText} maxFontSizeMultiplier={1}>
+                            {p.jerseyNumber != null ? String(p.jerseyNumber) : initialsOf(p.name)}
+                          </Text>
+                        </View>
+                        <View style={styles.rowCopy}>
+                          <Text variant="subheadline" weight="semibold" numberOfLines={1}>
+                            {p.name}
+                          </Text>
+                          <Text variant="caption1" color="secondary" numberOfLines={1}>
+                            {p.reply === 'MAYBE'
+                              ? t('lineup.replyMaybe', { defaultValue: 'Maybe' })
+                              : p.reply === 'OPEN'
+                                ? t('lineup.replyOpen', { defaultValue: 'No reply' })
+                                : p.reply === 'NO'
+                                  ? t('lineup.replyNo', { defaultValue: 'Not going' })
+                                  : p.position}
+                          </Text>
+                        </View>
+                        <Icon
+                          name={onBench ? 'checkmark.circle.fill' : 'plus.circle'}
+                          size={22}
+                          color={onBench ? c.primary : c.textSecondary}
+                        />
+                      </Pressable>
+                    )
+                  })}
+                </View>
+              </View>
+            ))}
+            <Button
+              label={t('common.done', { defaultValue: 'Done' })}
+              variant="filled"
+              size="lg"
+              fullWidth
+              onPress={() => setBenchPickerOpen(false)}
+              style={styles.sheetGap}
+            />
+          </ScrollView>
+        </View>
+      </BottomSheet>
 
       {/* Player picker sheet */}
       <BottomSheet visible={!!pickerSlot} onClose={() => setPickerSlot(null)}>
@@ -895,68 +1005,87 @@ export default function LineupBuilderScreen() {
               />
             ) : null}
 
-            <View style={[styles.sheetGroup, { backgroundColor: c.background }]}>
-              {eligibleForSlot(pickerSlot).map((p, idx, arr) => {
-                const sameSlot = pickerSlot && xi[pickerSlot.id] === p.userId
-                const fits = pickerSlot?.position === p.position
-                return (
-                  <Pressable
-                    key={p.userId}
-                    accessibilityRole="button"
-                    accessibilityLabel={p.name}
-                    accessibilityState={{ disabled: p.unavailable, selected: !!sameSlot }}
-                    disabled={p.unavailable}
-                    onPress={() => {
-                      if (pickerSlot) assignToSlot(pickerSlot.id, p.userId)
-                      setPickerSlot(null)
-                    }}
-                    style={({ pressed }) => [
-                      styles.row,
-                      idx < arr.length - 1 && {
-                        borderBottomWidth: hairline,
-                        borderBottomColor: c.borderSubtle,
-                      },
-                      pressed && { opacity: 0.6 },
-                      p.unavailable && { opacity: 0.5 },
-                    ]}
-                  >
-                    <View style={[styles.avatar, { backgroundColor: c.surfaceMuted }]}>
-                      <Text variant="data" style={styles.avatarText} maxFontSizeMultiplier={1}>
-                        {p.jerseyNumber != null ? String(p.jerseyNumber) : initialsOf(p.name)}
-                      </Text>
-                    </View>
-                    <View style={styles.rowCopy}>
-                      <Text variant="subheadline" weight="semibold" numberOfLines={1}>
-                        {p.name}
-                        {sameSlot ? (
-                          <Text variant="caption1" color="secondary">
-                            {'  ·  '}
-                            {t('lineup.currentTag', { defaultValue: 'current' })}
-                          </Text>
-                        ) : null}
-                      </Text>
-                      <Text variant="caption1" color="secondary" numberOfLines={1}>
-                        {`${Math.round(p.attendance * 100)}% ${t('lineup.attendShort', { defaultValue: 'att' })} · ${Math.round(p.minutesShare * 100)}% ${t('lineup.minsShort', { defaultValue: 'mins' })}`}
-                      </Text>
-                    </View>
-                    <View
-                      style={[
-                        styles.posTag,
-                        { backgroundColor: fits ? c.ink : c.surfaceMuted },
-                      ]}
-                    >
-                      <Text
-                        variant="caption1"
-                        weight="bold"
-                        style={{ color: fits ? c.onInk : c.textSecondary }}
+            {pickerGroups(pickerSlot).map((group) => (
+              <View key={group.key} style={styles.sheetGap}>
+                <Text variant="label" color="secondary" style={styles.pickerGroupTitle}>
+                  {t(`lineup.pickerGroup.${group.key}`)}
+                </Text>
+                <View style={[styles.sheetGroup, { backgroundColor: c.background }]}>
+                  {group.players.map((p, idx, arr) => {
+                    const sameSlot = pickerSlot && xi[pickerSlot.id] === p.userId
+                    const fits = pickerSlot?.position === p.position
+                    const elsewhere = !sameSlot ? slotOf(p.userId) : null
+                    const note = sameSlot
+                      ? t('lineup.currentTag', { defaultValue: 'current' })
+                      : elsewhere
+                        ? t('lineup.placedAt', { slot: elsewhere, defaultValue: 'Now at {{slot}}' })
+                        : p.reply === 'MAYBE'
+                          ? t('lineup.replyMaybe', { defaultValue: 'Maybe' })
+                          : p.reply === 'OPEN'
+                            ? t('lineup.replyOpen', { defaultValue: 'No reply' })
+                            : p.reply === 'NO'
+                              ? t('lineup.replyNo', { defaultValue: 'Not going' })
+                              : null
+                    return (
+                      <Pressable
+                        key={p.userId}
+                        accessibilityRole="button"
+                        accessibilityLabel={p.name}
+                        accessibilityState={{ disabled: p.unavailable, selected: !!sameSlot }}
+                        disabled={p.unavailable}
+                        onPress={() => {
+                          if (pickerSlot) assignToSlot(pickerSlot.id, p.userId)
+                          setPickerSlot(null)
+                        }}
+                        style={({ pressed }) => [
+                          styles.row,
+                          idx < arr.length - 1 && {
+                            borderBottomWidth: hairline,
+                            borderBottomColor: c.borderSubtle,
+                          },
+                          pressed && { opacity: 0.6 },
+                          (p.unavailable || p.reply === 'NO') && { opacity: 0.5 },
+                        ]}
                       >
-                        {p.position}
-                      </Text>
-                    </View>
-                  </Pressable>
-                )
-              })}
-            </View>
+                        <View style={[styles.avatar, { backgroundColor: c.surfaceMuted }]}>
+                          <Text variant="data" style={styles.avatarText} maxFontSizeMultiplier={1}>
+                            {p.jerseyNumber != null ? String(p.jerseyNumber) : initialsOf(p.name)}
+                          </Text>
+                        </View>
+                        <View style={styles.rowCopy}>
+                          <Text variant="subheadline" weight="semibold" numberOfLines={1}>
+                            {p.name}
+                            {note ? (
+                              <Text variant="caption1" color="secondary">
+                                {'  ·  '}
+                                {note}
+                              </Text>
+                            ) : null}
+                          </Text>
+                          <Text variant="caption1" color="secondary" numberOfLines={1}>
+                            {`${Math.round(p.attendance * 100)}% ${t('lineup.attendShort', { defaultValue: 'att' })} · ${Math.round(p.minutesShare * 100)}% ${t('lineup.minsShort', { defaultValue: 'mins' })}`}
+                          </Text>
+                        </View>
+                        <View
+                          style={[
+                            styles.posTag,
+                            { backgroundColor: fits ? c.ink : c.surfaceMuted },
+                          ]}
+                        >
+                          <Text
+                            variant="caption1"
+                            weight="bold"
+                            style={{ color: fits ? c.onInk : c.textSecondary }}
+                          >
+                            {p.position}
+                          </Text>
+                        </View>
+                      </Pressable>
+                    )
+                  })}
+                </View>
+              </View>
+            ))}
 
             <Button
               label={t('common.cancel')}
@@ -1043,6 +1172,8 @@ function initialsOf(name: string): string {
 
 const SLOT_WIDTH = 76
 const SLOT_CHIP = 42
+/** Substitutes allowed on a match sheet in German amateur football. */
+const MAX_BENCH = 7
 const BENCH_TILE_HEIGHT = 58
 const FORMATION_CHIP_HEIGHT = 38
 const HINT_BUBBLE = 32
@@ -1076,9 +1207,18 @@ const styles = StyleSheet.create({
     gap: SPACING_LG,
   },
 
-  formationRow: { flexDirection: 'row', gap: SPACING_XS + SPACING_XXS },
+  // Bleeds to the screen edges so the row reads as scrollable, while the
+  // first and last chip line up with the content.
+  pickerGroupTitle: { marginBottom: SPACING_XS, marginStart: SPACING_XS },
+  formationScroller: { marginHorizontal: -SCREEN_PADDING, flexGrow: 0 },
+  formationRow: {
+    flexDirection: 'row',
+    gap: SPACING_XS + SPACING_XXS,
+    paddingHorizontal: SCREEN_PADDING,
+  },
   formationChip: {
-    flex: 1,
+    minWidth: 76,
+    paddingHorizontal: SPACING_MD,
     height: FORMATION_CHIP_HEIGHT,
     borderRadius: RADIUS_FULL,
     alignItems: 'center',
@@ -1155,11 +1295,7 @@ const styles = StyleSheet.create({
   },
   benchNumber: { fontSize: 19, lineHeight: 20 },
   benchName: { fontSize: 11, lineHeight: 14, paddingHorizontal: SPACING_XS },
-  benchEmpty: {
-    paddingVertical: SPACING_LG,
-    paddingHorizontal: SPACING_LG,
-    borderRadius: RADIUS_LG,
-  },
+  benchAdd: { borderWidth: 1, borderStyle: 'dashed' },
 
   poolGroup: {
     borderRadius: RADIUS_CARD,

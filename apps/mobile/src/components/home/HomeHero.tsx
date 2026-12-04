@@ -1,6 +1,7 @@
 import { memo, useCallback, useState, type ReactNode } from 'react'
 import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native'
 import { useTranslation } from 'react-i18next'
+import Animated, { FadeIn, LinearTransition } from 'react-native-reanimated'
 import Svg, { Circle, Path } from 'react-native-svg'
 import { Icon, PressableScale, Text } from '../ui'
 import { useClubColors } from '../../context/ClubThemeContext'
@@ -219,23 +220,42 @@ export const HeroRsvp = memo(function HeroRsvp({
           const active = value === option.status
           const label = t(option.labelKey)
           return (
-            <Pressable
+            <Animated.View
               key={option.status}
-              testID={testID ? `${testID}-${option.status}` : undefined}
-              onPress={() => handlePress(option.status)}
-              disabled={disabled}
-              accessibilityRole="radio"
-              accessibilityLabel={subjectName ? `${subjectName}: ${label}` : label}
-              accessibilityHint={accessibilityLabel}
-              accessibilityState={{ selected: active, checked: active, disabled }}
-              style={({ pressed }) => [
-                styles.option,
-                active ? { backgroundColor: hero.fg } : null,
-                pressed && !active ? { backgroundColor: hero.tint(0.08) } : null,
-              ]}
+              layout={LinearTransition.duration(200)}
+              style={active ? styles.optionWrapActive : styles.optionWrap}
             >
-              <Icon name={option.icon} size={24} color={active ? hero.onThumb : hero.fg} />
-            </Pressable>
+              <Pressable
+                testID={testID ? `${testID}-${option.status}` : undefined}
+                onPress={() => handlePress(option.status)}
+                disabled={disabled}
+                accessibilityRole="radio"
+                accessibilityLabel={subjectName ? `${subjectName}: ${label}` : label}
+                accessibilityHint={accessibilityLabel}
+                accessibilityState={{ selected: active, checked: active, disabled }}
+                style={({ pressed }) => [
+                  styles.option,
+                  active ? { backgroundColor: hero.fg } : null,
+                  pressed && !active ? { backgroundColor: hero.tint(0.08) } : null,
+                ]}
+              >
+                <Icon name={option.icon} size={24} color={active ? hero.onThumb : hero.fg} />
+                {active ? (
+                  <Animated.View entering={FadeIn.duration(180)} style={styles.optionLabel}>
+                    <Text
+                      variant="subheadline"
+                      weight="bold"
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.8}
+                      style={{ color: hero.onThumb }}
+                    >
+                      {label}
+                    </Text>
+                  </Animated.View>
+                ) : null}
+              </Pressable>
+            </Animated.View>
           )
         })}
       </View>
@@ -278,14 +298,19 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS_LG,
     borderCurve: 'continuous',
   },
+  optionWrap: { flex: 1 },
+  // The chosen answer takes the room its word needs.
+  optionWrapActive: { flex: 2.4 },
   option: {
-    flex: 1,
     minHeight: 48,
+    flexDirection: 'row',
+    gap: space.xs + 2,
     borderRadius: RADIUS_MD + 1,
     borderCurve: 'continuous',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: space.xs,
+    paddingHorizontal: space.sm,
   },
+  optionLabel: { flexShrink: 1 },
   disabled: { opacity: 0.6 },
 })

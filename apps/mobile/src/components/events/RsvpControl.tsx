@@ -1,7 +1,8 @@
 import { memo, useCallback, useState } from 'react'
 import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native'
 import { useTranslation } from 'react-i18next'
-import { Icon } from '../ui'
+import Animated, { FadeIn, LinearTransition } from 'react-native-reanimated'
+import { Icon, Text } from '../ui'
 import { useClubColors } from '../../context/ClubThemeContext'
 import type { ClubTheme } from '../../theme/club-theme'
 import { Radius, RADIUS_FULL, RADIUS_MD, SPACING_SM, SPACING_XS } from '../../theme/tokens'
@@ -62,9 +63,10 @@ export type RsvpControlProps = {
 /**
  * The app's single availability control: a tick, a question mark and a cross.
  *
- * Three symbols instead of three words: they read at a glance, need no
- * translation, and never wrap or shrink at large text sizes. The words stay
- * as the screen-reader name of each answer. One accent (DESIGN.md): the chosen
+ * Three symbols instead of three words: they read at a glance and need no
+ * translation. Once an answer is chosen it spells itself out ("✓ Going") so
+ * the reply can be read back, while the other two stay symbols. The words are
+ * also each answer's screen-reader name. One accent (DESIGN.md): the chosen
  * answer is filled with the club colour, the others stay neutral. Absage opens
  * the short reason sheet everywhere this control is used, so the coach gets
  * the same information no matter where the player answered.
@@ -124,30 +126,57 @@ export const RsvpControl = memo(function RsvpControl({
           const label = t(option.labelKey)
           const fg = isActive ? c.onPrimary : compact ? c.textPrimary : c.textSecondary
           return (
-            <Pressable
+            <Animated.View
               key={option.status}
-              testID={testID ? `${testID}-${option.status}` : undefined}
-              onPress={() => handlePress(option.status)}
-              disabled={disabled}
-              hitSlop={compact ? PILL_HIT_SLOP : undefined}
-              accessibilityRole="radio"
-              accessibilityLabel={subjectName ? `${subjectName}: ${label}` : label}
-              accessibilityHint={accessibilityLabel}
-              accessibilityState={{ selected: isActive, checked: isActive, disabled }}
-              style={({ pressed }) => [
-                compact ? styles.pill : styles.segment,
+              layout={LinearTransition.duration(200)}
+              style={
                 compact
-                  ? isActive
-                    ? { backgroundColor: c.primary, borderColor: c.primary }
-                    : { backgroundColor: 'transparent', borderColor: c.borderStrong }
+                  ? undefined
                   : isActive
-                    ? { backgroundColor: c.primary }
-                    : null,
-                pressed && !isActive && styles.pressed,
-              ]}
+                    ? styles.segmentWrapActive
+                    : styles.segmentWrap
+              }
             >
-              <Icon name={option.icon} size={compact ? COMPACT_ICON : ICON_SIZE} color={fg} />
-            </Pressable>
+              <Pressable
+                testID={testID ? `${testID}-${option.status}` : undefined}
+                onPress={() => handlePress(option.status)}
+                disabled={disabled}
+                hitSlop={compact ? PILL_HIT_SLOP : undefined}
+                accessibilityRole="radio"
+                accessibilityLabel={subjectName ? `${subjectName}: ${label}` : label}
+                accessibilityHint={accessibilityLabel}
+                accessibilityState={{ selected: isActive, checked: isActive, disabled }}
+                style={({ pressed }) => [
+                  compact ? styles.pill : styles.segment,
+                  compact && isActive && styles.pillActive,
+                  compact
+                    ? isActive
+                      ? { backgroundColor: c.primary, borderColor: c.primary }
+                      : { backgroundColor: 'transparent', borderColor: c.borderStrong }
+                    : isActive
+                      ? { backgroundColor: c.primary }
+                      : null,
+                  pressed && !isActive && styles.pressed,
+                ]}
+              >
+                <Icon name={option.icon} size={compact ? COMPACT_ICON : ICON_SIZE} color={fg} />
+                {/* The chosen answer spells itself out; the others stay symbols. */}
+                {isActive ? (
+                  <Animated.View entering={FadeIn.duration(180)} style={styles.labelWrap}>
+                    <Text
+                      variant={compact ? 'footnote' : 'subheadline'}
+                      weight="bold"
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.8}
+                      style={{ color: fg }}
+                    >
+                      {label}
+                    </Text>
+                  </Animated.View>
+                ) : null}
+              </Pressable>
+            </Animated.View>
           )
         })}
       </View>
@@ -182,20 +211,29 @@ const styles = StyleSheet.create({
   pills: { flexDirection: 'row', gap: SPACING_SM },
   disabled: { opacity: 0.5 },
   pressed: { opacity: 0.7 },
+  segmentWrap: { flex: 1 },
+  // The chosen answer takes the room its word needs.
+  segmentWrapActive: { flex: 2.4 },
   segment: {
-    flex: 1,
     minHeight: 48,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: SPACING_XS + 2,
+    paddingHorizontal: SPACING_SM,
     borderRadius: RADIUS_MD,
     borderCurve: 'continuous',
   },
+  labelWrap: { flexShrink: 1 },
   pill: {
-    width: 36,
+    minWidth: 36,
     height: 36,
+    flexDirection: 'row',
+    gap: SPACING_XS,
     borderRadius: RADIUS_FULL,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
+  pillActive: { paddingHorizontal: SPACING_SM + 4 },
 })
