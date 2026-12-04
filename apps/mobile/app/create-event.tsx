@@ -626,7 +626,7 @@ export default function CreateEventScreen() {
           {type === 'TRAINING' && !isEdit ? (
             <View style={styles.switchRow}>
               <SoftIcon name="arrow.clockwise" />
-              <Text variant="callout" weight="semibold" color="primary" style={styles.flex}>
+              <Text variant="subheadline" weight="semibold" color="primary" style={styles.flex}>
                 {t('eventFlow.create.everyWeek')}
               </Text>
               <Toggle
@@ -640,6 +640,7 @@ export default function CreateEventScreen() {
           {repeating ? (
             <ListRow
               title={t('eventFlow.create.repeat')}
+              left={<SoftIcon name="calendar" />}
               subtitle={repeatLabel}
               onPress={() => setRepeatSheet(true)}
               accessibilityLabel={`${t('eventFlow.create.repeat')}: ${repeatLabel}`}
@@ -650,7 +651,7 @@ export default function CreateEventScreen() {
 
         {/* Treffpunkt vorher: a lead before the start, as chips. */}
         <View style={styles.block}>
-          <Text variant="footnote" weight="semibold" color="primary">
+          <Text variant="subheadline" weight="semibold" color="primary">
             {t('eventFlow.create.meetingBefore', { defaultValue: 'Meet before' })}
           </Text>
           <View
@@ -679,7 +680,7 @@ export default function CreateEventScreen() {
           <View style={styles.switchRow}>
             <SoftIcon name="bell" />
             <View style={[styles.flex, styles.switchText]}>
-              <Text variant="callout" weight="semibold" color="primary">
+              <Text variant="subheadline" weight="semibold" color="primary">
                 {t('eventFlow.create.notifyTeam')}
               </Text>
               <Text variant="caption1" weight="regular" color="secondary">
@@ -701,7 +702,7 @@ export default function CreateEventScreen() {
             <View style={styles.switchRow}>
               <SoftIcon name="car" />
               <View style={[styles.flex, styles.switchText]}>
-                <Text variant="callout" weight="semibold" color="primary">
+                <Text variant="subheadline" weight="semibold" color="primary">
                   {t('eventFlow.create.carpool')}
                 </Text>
                 <Text variant="caption1" weight="regular" color="secondary">
@@ -1059,7 +1060,7 @@ function InputRow({
     return (
       <View style={styles.inputRow}>
         <SoftIcon name={icon} />
-        <Text variant="callout" weight="semibold" color={focused ? 'tint' : 'primary'}>
+        <Text variant="subheadline" weight="semibold" color={focused ? 'tint' : 'primary'}>
           {label}
         </Text>
         <TextInput
@@ -1084,7 +1085,7 @@ function InputRow({
     <View style={styles.inputRow}>
       <SoftIcon name={icon} />
       <View style={styles.flex}>
-        <Text variant="caption1" weight="semibold" color={focused ? 'tint' : 'secondary'}>
+        <Text variant="subheadline" weight="semibold" color={focused ? 'tint' : 'primary'}>
           {label}
         </Text>
         <TextInput
