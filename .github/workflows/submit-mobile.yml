@@ -1,0 +1,66 @@
+name: Submit Mobile
+
+# Manual only. Waits for the given EAS builds to finish, then uploads the iOS
+# build to App Store Connect and creates a DRAFT production release on Google
+# Play. Nothing goes live: the store review and the final publish stay manual.
+on:
+  workflow_dispatch:
+    inputs:
+      ios_build_id:
+        description: EAS build id for iOS (leave empty to skip)
+        required: false
+      android_build_id:
+        description: EAS build id for Android (leave empty to skip)
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  submit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup Expo and EAS
+        uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Wait for builds and submit
+        working-directory: apps/mobile
+        env:
+          IOS_ID: ${{ inputs.ios_build_id }}
+          ANDROID_ID: ${{ inputs.android_build_id }}
+        run: |
+          set -euo pipefail
+          wait_for() {
+            for _ in $(seq 1 160); do
+              status=$(eas build:view "$1" --json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).status))')
+              echo "build $1: $status"
+              case "$status" in
+                FINISHED) return 0 ;;
+                ERRORED|CANCELED) return 1 ;;
+              esac
+              sleep 30
+            done
+            return 1
+          }
+          if [ -n "$IOS_ID" ]; then
+            wait_for "$IOS_ID"
+            eas submit --platform ios --id "$IOS_ID" --profile production --non-interactive --wait
+          fi
+          if [ -n "$ANDROID_ID" ]; then
+            wait_for "$ANDROID_ID"
+            eas submit --platform android --id "$ANDROID_ID" --profile production --non-interactive --wait
+          fi
