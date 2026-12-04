@@ -2570,6 +2570,13 @@ const base = {
     addSubstitutes: 'Auswechselspieler hinzufügen',
     addShort: 'Hinzu',
     benchSheetTitle: 'Auswechselbank · {{count}} von {{max}}',
+    moreFormations: 'Weitere Formationen',
+    formationSheetTitle: 'Formation',
+    formationGroup: {
+      four: 'Viererkette',
+      three: 'Dreierkette',
+      five: 'Fünferkette',
+    },
     placedAt: 'Gerade auf {{slot}}',
     replyMaybe: 'Vielleicht',
     replyOpen: 'Keine Antwort',

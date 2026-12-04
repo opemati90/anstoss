@@ -236,6 +236,52 @@ export const FORMATIONS: Record<string, FormationSlot[]> = {
  * = stronger candidate to start. Unavailable players score -Infinity so
  * they never bubble up.
  */
+/**
+ * Move a line-up into another system without losing anyone. The keeper stays
+ * in goal; every outfield player goes to the free spot closest to where they
+ * stood, nearest pairs first. A coach switching 4-4-2 to 4-2-3-1 keeps their
+ * eleven and only adjusts the few that moved, instead of starting over.
+ */
+export function carryOverLineup(
+  fromFormation: string,
+  toFormation: string,
+  xi: Record<string, string>,
+): Record<string, string> {
+  const from = FORMATIONS[fromFormation]
+  const to = FORMATIONS[toFormation]
+  if (!from || !to || fromFormation === toFormation) return { ...xi }
+
+  const next: Record<string, string> = {}
+  const placed = from
+    .filter((slot) => xi[slot.id])
+    .map((slot) => ({ slot, userId: xi[slot.id] }))
+
+  const keeper = placed.find((entry) => entry.slot.position === 'GK')
+  const newKeeper = to.find((slot) => slot.position === 'GK')
+  if (keeper && newKeeper) next[newKeeper.id] = keeper.userId
+
+  const players = placed.filter((entry) => entry !== keeper)
+  const openSlots = to.filter((slot) => slot.position !== 'GK')
+  // Depth matters more than side: a defender should stay a defender before
+  // staying on the left.
+  const distance = (a: FormationSlot, b: FormationSlot) =>
+    Math.abs(a.depth - b.depth) * 1.5 + Math.abs(a.lateral - b.lateral)
+
+  const pairs = players.flatMap((player) =>
+    openSlots.map((slot) => ({ player, slot, cost: distance(player.slot, slot) })),
+  )
+  pairs.sort((a, b) => a.cost - b.cost)
+  const usedPlayers = new Set<string>()
+  const usedSlots = new Set<string>()
+  for (const { player, slot } of pairs) {
+    if (usedPlayers.has(player.userId) || usedSlots.has(slot.id)) continue
+    next[slot.id] = player.userId
+    usedPlayers.add(player.userId)
+    usedSlots.add(slot.id)
+  }
+  return next
+}
+
 export function fairnessScore(p: SquadPlayer): number {
   if (p.unavailable) return -Infinity
   // 60% attendance weight, 40% rotation-fairness weight. The rotation

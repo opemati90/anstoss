@@ -43,6 +43,7 @@ import { hexToRgba } from '../src/theme/club-theme'
 import { useSafeAreaInsetsSafe } from '../src/utils/useSafeAreaInsetsSafe'
 import {
   FORMATIONS,
+  carryOverLineup,
   type FormationSlot,
   type SquadPlayer,
   fairnessScore,
@@ -82,6 +83,12 @@ const FORMATION_OPTIONS = [
   '4-6-0',
 ] as const
 type FormationKey = (typeof FORMATION_OPTIONS)[number]
+const QUICK_FORMATIONS: readonly FormationKey[] = ['4-2-3-1', '4-4-2', '4-3-3', '3-5-2']
+const FORMATION_GROUPS: ReadonlyArray<{ key: 'four' | 'three' | 'five'; back: string }> = [
+  { key: 'four', back: '4' },
+  { key: 'three', back: '3' },
+  { key: 'five', back: '5' },
+]
 
 const withAlpha = hexToRgba
 
@@ -109,6 +116,7 @@ export default function LineupBuilderScreen() {
 
   const [squad, setSquad] = useState<SquadEntry[]>([])
   const [benchPickerOpen, setBenchPickerOpen] = useState(false)
+  const [formationSheetOpen, setFormationSheetOpen] = useState(false)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [formation, setFormation] = useState<FormationKey>('4-2-3-1')
@@ -254,18 +262,13 @@ export default function LineupBuilderScreen() {
     // intentional partial deps
   }, [squad.length, savedLineup])
 
-  // When formation changes, drop slots that don't exist in the new
-  // formation but keep the player assignments where slot ids match.
-  useEffect(() => {
-    setXi((prev) => {
-      const next: Record<string, string> = {}
-      for (const slot of slots) {
-        if (prev[slot.id]) next[slot.id] = prev[slot.id]
-      }
-      return next
-    })
-    // intentional partial deps
-  }, [formation])
+  // Switching system keeps the eleven: each player moves to the nearest spot
+  // in the new shape (see carryOverLineup).
+  const changeFormation = (next: FormationKey) => {
+    if (next === formation) return
+    setXi((prev) => carryOverLineup(formation, next, prev))
+    setFormation(next)
+  }
 
   const usedIds = useMemo(() => new Set(Object.values(xi)), [xi])
 
@@ -609,16 +612,16 @@ export default function LineupBuilderScreen() {
         showsVerticalScrollIndicator={false}
       >
         {/* Formation picker */}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          style={styles.formationScroller}
-          contentContainerStyle={styles.formationRow}
+        <View
+          style={styles.formationRow}
           accessibilityRole="tablist"
           accessibilityLabel={t('lineup.shareFormationLabel', { defaultValue: 'Formation' })}
           testID="lineup-formations"
         >
-          {FORMATION_OPTIONS.map((option) => {
+          {(QUICK_FORMATIONS.includes(formation)
+            ? QUICK_FORMATIONS
+            : [...QUICK_FORMATIONS.slice(0, 3), formation]
+          ).map((option) => {
             const active = formation === option
             return (
               <Pressable
@@ -626,10 +629,11 @@ export default function LineupBuilderScreen() {
                 accessibilityRole="tab"
                 accessibilityLabel={option}
                 accessibilityState={{ selected: active }}
-                onPress={() => setFormation(option)}
+                onPress={() => changeFormation(option)}
                 hitSlop={{ top: 3, bottom: 3 }}
                 style={({ pressed }) => [
                   styles.formationChip,
+                  styles.formationChipFlex,
                   active
                     ? { backgroundColor: stageFg }
                     : { borderWidth: 1, borderColor: stageLine },
@@ -646,7 +650,22 @@ export default function LineupBuilderScreen() {
               </Pressable>
             )
           })}
-        </ScrollView>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t('lineup.moreFormations', { defaultValue: 'More formations' })}
+            onPress={() => setFormationSheetOpen(true)}
+            hitSlop={{ top: 3, bottom: 3 }}
+            testID="lineup-formations-more"
+            style={({ pressed }) => [
+              styles.formationChip,
+              styles.formationMore,
+              { borderWidth: 1, borderColor: stageLine },
+              pressed && { opacity: 0.7 },
+            ]}
+          >
+            <Icon name="square.grid.3x3" size={18} color={stageMuted} />
+          </Pressable>
+        </View>
 
         {/* Pitch */}
         <View style={[styles.pitch, { backgroundColor: c.primary, height: pitchHeight }]}>
@@ -882,6 +901,59 @@ export default function LineupBuilderScreen() {
           })}
         </Text>
       </ScrollView>
+
+      {/* Every formation, grouped by how many defend */}
+      <BottomSheet visible={formationSheetOpen} onClose={() => setFormationSheetOpen(false)}>
+        <View style={styles.pickerInner}>
+          <ScrollView contentContainerStyle={styles.pickerContent} showsVerticalScrollIndicator={false}>
+            <Text variant="title3" color="primary" weight="bold" style={styles.sheetTitle}>
+              {t('lineup.formationSheetTitle', { defaultValue: 'Formation' })}
+            </Text>
+            {FORMATION_GROUPS.map((group) => (
+              <View key={group.key} style={styles.sheetGap}>
+                <Text variant="label" color="secondary" style={styles.pickerGroupTitle}>
+                  {t(`lineup.formationGroup.${group.key}`)}
+                </Text>
+                <View style={styles.formationGrid}>
+                  {FORMATION_OPTIONS.filter((option) => option.startsWith(`${group.back}-`)).map(
+                    (option) => {
+                      const active = formation === option
+                      return (
+                        <Pressable
+                          key={option}
+                          accessibilityRole="radio"
+                          accessibilityLabel={option}
+                          accessibilityState={{ selected: active }}
+                          testID={`lineup-formation-${option}`}
+                          onPress={() => {
+                            changeFormation(option)
+                            setFormationSheetOpen(false)
+                          }}
+                          style={({ pressed }) => [
+                            styles.formationTile,
+                            active
+                              ? { backgroundColor: c.ink }
+                              : { backgroundColor: c.surface, borderWidth: 1, borderColor: c.borderSubtle },
+                            pressed && { opacity: 0.7 },
+                          ]}
+                        >
+                          <Text
+                            variant="data"
+                            style={[styles.formationText, { color: active ? c.onInk : c.textPrimary }]}
+                            maxFontSizeMultiplier={1.2}
+                          >
+                            {option}
+                          </Text>
+                        </Pressable>
+                      )
+                    },
+                  )}
+                </View>
+              </View>
+            ))}
+          </ScrollView>
+        </View>
+      </BottomSheet>
 
       {/* Substitutes: the rest of the squad, add or remove with one tap */}
       <BottomSheet visible={benchPickerOpen} onClose={() => setBenchPickerOpen(false)}>
@@ -1207,18 +1279,22 @@ const styles = StyleSheet.create({
     gap: SPACING_LG,
   },
 
-  // Bleeds to the screen edges so the row reads as scrollable, while the
-  // first and last chip line up with the content.
   pickerGroupTitle: { marginBottom: SPACING_XS, marginStart: SPACING_XS },
-  formationScroller: { marginHorizontal: -SCREEN_PADDING, flexGrow: 0 },
-  formationRow: {
-    flexDirection: 'row',
-    gap: SPACING_XS + SPACING_XXS,
-    paddingHorizontal: SCREEN_PADDING,
+  formationRow: { flexDirection: 'row', gap: SPACING_XS + SPACING_XXS },
+  formationChipFlex: { flex: 1 },
+  formationMore: { width: FORMATION_CHIP_HEIGHT + SPACING_SM },
+  formationGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: SPACING_SM },
+  formationTile: {
+    width: '31%',
+    flexGrow: 1,
+    maxWidth: '32.5%',
+    height: 52,
+    borderRadius: RADIUS_LG,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   formationChip: {
-    minWidth: 76,
-    paddingHorizontal: SPACING_MD,
+    paddingHorizontal: SPACING_SM,
     height: FORMATION_CHIP_HEIGHT,
     borderRadius: RADIUS_FULL,
     alignItems: 'center',

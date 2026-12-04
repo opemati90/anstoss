@@ -2566,6 +2566,13 @@ const base = {
     addSubstitutes: 'Ajouter des remplaçants',
     addShort: 'Ajouter',
     benchSheetTitle: 'Remplaçants · {{count}} sur {{max}}',
+    moreFormations: 'Plus de systèmes',
+    formationSheetTitle: 'Système',
+    formationGroup: {
+      four: 'Défense à quatre',
+      three: 'Défense à trois',
+      five: 'Défense à cinq',
+    },
     placedAt: 'Actuellement en {{slot}}',
     replyMaybe: 'Peut-être',
     replyOpen: 'Pas de réponse',

@@ -2537,6 +2537,13 @@ const base = {
     addSubstitutes: 'Add substitutes',
     addShort: 'Add',
     benchSheetTitle: 'Substitutes · {{count}} of {{max}}',
+    moreFormations: 'More formations',
+    formationSheetTitle: 'Formation',
+    formationGroup: {
+      four: 'Four at the back',
+      three: 'Three at the back',
+      five: 'Five at the back',
+    },
     placedAt: 'Now at {{slot}}',
     replyMaybe: 'Maybe',
     replyOpen: 'No reply',

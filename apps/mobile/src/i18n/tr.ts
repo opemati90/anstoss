@@ -2842,6 +2842,13 @@ const base = {
     addSubstitutes: 'Yedek ekle',
     addShort: 'Ekle',
     benchSheetTitle: 'Yedekler · {{count}} / {{max}}',
+    moreFormations: 'Diğer dizilişler',
+    formationSheetTitle: 'Diziliş',
+    formationGroup: {
+      four: 'Dörtlü savunma',
+      three: 'Üçlü savunma',
+      five: 'Beşli savunma',
+    },
     placedAt: 'Şu an {{slot}}',
     replyMaybe: 'Belki',
     replyOpen: 'Yanıt yok',

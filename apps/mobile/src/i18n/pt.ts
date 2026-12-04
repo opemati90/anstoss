@@ -2541,6 +2541,13 @@ const base = {
     addSubstitutes: 'Adicionar suplentes',
     addShort: 'Adicionar',
     benchSheetTitle: 'Suplentes · {{count}} de {{max}}',
+    moreFormations: 'Mais sistemas',
+    formationSheetTitle: 'Sistema',
+    formationGroup: {
+      four: 'Defesa a quatro',
+      three: 'Defesa a três',
+      five: 'Defesa a cinco',
+    },
     placedAt: 'Agora em {{slot}}',
     replyMaybe: 'Talvez',
     replyOpen: 'Sem resposta',

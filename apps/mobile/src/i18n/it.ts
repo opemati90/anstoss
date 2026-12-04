@@ -2487,6 +2487,13 @@ const base = {
     addSubstitutes: 'Aggiungi riserve',
     addShort: 'Aggiungi',
     benchSheetTitle: 'Panchina · {{count}} di {{max}}',
+    moreFormations: 'Altri moduli',
+    formationSheetTitle: 'Modulo',
+    formationGroup: {
+      four: 'Difesa a quattro',
+      three: 'Difesa a tre',
+      five: 'Difesa a cinque',
+    },
     placedAt: 'Ora in {{slot}}',
     replyMaybe: 'Forse',
     replyOpen: 'Nessuna risposta',
