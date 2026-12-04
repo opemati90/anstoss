@@ -87,7 +87,6 @@ for (const [line, tokens] of Object.entries(LINE_TOKENS) as Array<[PositionLine,
   for (const token of tokens) TOKEN_TO_LINE.set(normalizePositionToken(token), line)
 }
 
-/** Map a free-text position ("IV", "Torwart", "CM", "Sturm") to its line. */
 /**
  * German position abbreviations a coach types ("TW", "IV") read as the
  * international codes for anyone using the app in another language. Anything
@@ -119,11 +118,12 @@ export function displayPosition(position: string | null | undefined, language: s
   // "IV/RV" → "CB/RB": translate each part only when every part is known.
   const parts = raw.split(/\s*([/,])\s*/)
   const mapped = parts.map((part) =>
-    part === '/' || part === ',' ? part : GERMAN_TO_INTERNATIONAL[part.toUpperCase()],
+    part === '/' ? part : part === ',' ? ', ' : GERMAN_TO_INTERNATIONAL[part.toUpperCase()],
   )
   return mapped.every(Boolean) ? mapped.join('') : raw
 }
 
+/** Map a free-text position ("IV", "Torwart", "CM", "Sturm") to its line. */
 export function positionLine(position: string | null | undefined): PositionLine {
   const raw = normalizePositionToken(position ?? '')
   if (!raw) return 'OHNE'

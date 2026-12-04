@@ -2820,7 +2820,7 @@ const base = {
   matchReport: {
     loadFailed: 'Maç raporu yüklenemedi.',
     saveFailed: 'Kaydedilmedi. Bağlantını kontrol edip tekrar dene.',
-    voteFailed: 'Oyun sayılmadı. Tekrar dene.',
+    voteFailed: 'Verdiğin oy sayılmadı. Tekrar dene.',
     opensAfter: 'Gol ve asistlerini maç bittikten sonra girebilirsin.',
     player: 'Oyuncu',
     title: 'Maçtan sonra',

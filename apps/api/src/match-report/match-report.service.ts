@@ -190,10 +190,9 @@ export class MatchReportService {
           teamId: event.teamId,
           role: 'PLAYER',
           phase: 'FULL',
-          createdAt: { lte: event.date },
           ...activeTeamAccessWhere(),
         },
-        select: { user: { select: { id: true, name: true } } },
+        select: { createdAt: true, user: { select: { id: true, name: true } } },
       }),
       this.prisma.teamAccess.findMany({
         where: { teamId: event.teamId, role: { in: [...COACH_ROLES] }, ...activeTeamAccessWhere() },
@@ -204,12 +203,17 @@ export class MatchReportService {
         select: { userId: true },
       }),
     ])
-    const squadById = new Map<string, { id: string; name: string | null }>()
-    for (const entry of squad) squadById.set(entry.user.id, entry.user)
+    const squadById = new Map<string, { id: string; name: string | null; joined: Date }>()
+    for (const entry of squad) squadById.set(entry.user.id, { ...entry.user, joined: entry.createdAt })
     const took = new Set([...lineupUserIds(event.lineup), ...rsvps.map((r) => r.userId)])
     const recorded = [...took].some((id) => squadById.has(id))
+    // A line-up or a reply proves taking part, however recently the access row
+    // was created (a player who rejoined, or claimed their place afterwards).
+    // Without either, the squad at kick-off counts.
     const players = new Map(
-      [...squadById].filter(([id]) => (recorded ? took.has(id) : true)),
+      [...squadById]
+        .filter(([id, user]) => (recorded ? took.has(id) : user.joined <= event.date))
+        .map(([id, user]) => [id, { id, name: user.name }]),
     )
     const voters = new Set([...players.keys(), ...coaches.map((c) => c.userId)])
     return { players, voters }

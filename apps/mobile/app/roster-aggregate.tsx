@@ -1,4 +1,6 @@
 import { SPACING_XXXL } from '../src/theme/spacing';
+import { displayPosition } from '../src/components/squad/squadModel'
+import { getAppLanguage } from '../src/i18n'
 import { useCallback, useEffect, useState } from 'react'
 import {
   ActivityIndicator,
@@ -82,7 +84,7 @@ export default function RosterAggregateScreen() {
       <View style={styles.memberInfo}>
         <Text style={[styles.memberName, { color: c.textPrimary }]}>{item.name}</Text>
         <Text style={[styles.memberDetail, { color: c.textSecondary }]}>
-          {item.position || t('roster.noPosition')}
+          {displayPosition(item.position, getAppLanguage()) || t('roster.noPosition')}
           {item.loanedFromTeamName ? ` · ${t('loans.badge')}` : ''}
         </Text>
       </View>

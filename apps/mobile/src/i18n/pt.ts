@@ -2530,7 +2530,7 @@ const base = {
     saved: 'Guardado. Podes alterar até a janela fechar.',
     openUntil: 'Regista os teus golos e assistências até {{when}}.',
     closedForYou: 'Os dois dias para registar os teus números terminaram. Pede a um treinador se algo tiver de mudar.',
-    motmTitle: 'Jogador do jogo',
+    motmTitle: 'Jogador da partida',
     motmAsk: 'Quem foi o melhor hoje?',
     motmChange: 'Toca noutro jogador para mudar o teu voto.',
     motmVoteFor: 'Votar em {{name}}',

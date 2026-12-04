@@ -1,4 +1,6 @@
 import { isFeatureEnabled } from '../../../src/utils/featureFlags'
+import { displayPosition } from '../../../src/components/squad/squadModel'
+import { getAppLanguage } from '../../../src/i18n'
 import { eventDisplayTitle } from '../../../src/components/events/eventFormat'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Pressable, RefreshControl, SectionList, StyleSheet, View } from 'react-native'
@@ -212,6 +214,7 @@ export default function KaderScreen() {
       !needle ||
       member.name.toLocaleLowerCase().includes(needle) ||
       (member.position ?? '').toLocaleLowerCase().includes(needle) ||
+      displayPosition(member.position, getAppLanguage()).toLocaleLowerCase().includes(needle) ||
       (member.jerseyNumber != null && String(member.jerseyNumber) === needle),
     [needle],
   )

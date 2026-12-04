@@ -129,6 +129,8 @@ function normalizeMessageSendAck(args: unknown[]): { error: Error | null; respon
 
 /** Wait before asking again when the server refused history for pace. */
 const HISTORY_RETRY_MS = 3000
+/** Give up after this many refusals in a row (about 30 seconds in all). */
+const HISTORY_MAX_RETRIES = 4
 
 export function useChat({ clubId, teamId, channelId, token, userId, apiUrl }: UseChatOptions) {
   const cacheKey = getHistoryCacheKey(userId, teamId, channelId)
@@ -220,6 +222,7 @@ export function useChat({ clubId, teamId, channelId, token, userId, apiUrl }: Us
   }, [cacheKey, messages, messagesOwnerKey])
 
   const loadHistoryRef = useRef<(() => void) | null>(null)
+  const historyRetriesRef = useRef(0)
   const loadHistory = useCallback(() => {
     const socket = socketRef.current
     if (!socket?.connected) return
@@ -240,11 +243,19 @@ export function useChat({ clubId, teamId, channelId, token, userId, apiUrl }: Us
         if (response?.event === 'error' && response.data?.message === 'Too fast') {
           // Refused for pace, not for access: keep what is on screen and try
           // again shortly, so a first open never settles on an empty thread.
+          const tries = (historyRetriesRef.current += 1)
+          if (tries > HISTORY_MAX_RETRIES) {
+            // Stop asking; show the thread as loaded and let a pull or a
+            // reconnect try again.
+            setHistoryLoaded(true)
+            return
+          }
           setTimeout(() => {
             if (socketRef.current === socket && isCurrent(generation)) loadHistoryRef.current?.()
-          }, HISTORY_RETRY_MS)
+          }, HISTORY_RETRY_MS * tries)
           return
         }
+        historyRetriesRef.current = 0
         setHistoryLoaded(true)
         if (response?.event === 'error') {
           if (__DEV__) console.warn('Chat history error:', response.data?.message)

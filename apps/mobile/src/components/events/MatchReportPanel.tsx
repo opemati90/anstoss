@@ -40,6 +40,25 @@ export function MatchReportPanel({ clubId, eventId, locale }: Props) {
     if (mine) setOwn({ goals: mine.goals, assists: mine.assists })
   }, [])
 
+  /**
+   * Take one player's row from a save response and keep everyone else as is,
+   * so a reply built before another player's save cannot revert that player.
+   */
+  const mergePlayer = useCallback((next: MatchReport, userId: string) => {
+    const row = next.players.find((p) => p.userId === userId)
+    if (!row) return
+    setReport((prev) =>
+      prev ? { ...prev, players: prev.players.map((p) => (p.userId === userId ? row : p)) } : next,
+    )
+  }, [])
+
+  /** After a failed save, show what the server actually holds. */
+  const reload = useCallback(() => {
+    api<MatchReport>(base)
+      .then(apply)
+      .catch(() => undefined)
+  }, [base, apply])
+
   useEffect(() => {
     let alive = true
     setFailed(false)
@@ -137,7 +156,7 @@ export function MatchReportPanel({ clubId, eventId, locale }: Props) {
         const next = await api<MatchReport>(`${base}/players/${userId}`, { method: 'PUT', body })
         // Only adopt the server's view once nothing newer is waiting.
         if (!pending.current[userId]) {
-          apply(next)
+          mergePlayer(next, userId)
           setDrafts((prev) => {
             const rest = { ...prev }
             delete rest[userId]
@@ -154,6 +173,7 @@ export function MatchReportPanel({ clubId, eventId, locale }: Props) {
         return rest
       })
       setError(t('matchReport.saveFailed'))
+      reload()
     } finally {
       inFlight.current[userId] = false
     }
@@ -306,6 +326,11 @@ export function MatchReportPanel({ clubId, eventId, locale }: Props) {
           <Text variant="footnote" color="secondary">
             {t('matchReport.editAllHint')}
           </Text>
+          {error ? (
+            <Text variant="footnote" color="error" accessibilityLiveRegion="polite">
+              {error}
+            </Text>
+          ) : null}
           {/* A scoresheet: the two column headings once, then one line per player. */}
           <View style={styles.sheetHead}>
             <Text variant="caption1" color="secondary" style={styles.sheetHeadName}>

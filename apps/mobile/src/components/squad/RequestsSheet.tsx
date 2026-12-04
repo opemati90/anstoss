@@ -9,7 +9,7 @@ import { hairline, radius, space } from '../../theme/tokens'
 import { formatDayMonth } from './format'
 import { SheetHeader } from './SheetHeader'
 import { decideTeamAccess } from './rosterApi'
-import type { KaderMember } from './squadModel'
+import { displayPosition, type KaderMember } from './squadModel'
 
 type RequestsSheetProps = {
   visible: boolean
@@ -104,7 +104,7 @@ export function RequestsSheet({
                         {member.name}
                       </Text>
                       <Text variant="footnote" color="secondary">
-                        {[kind, member.position, t('kader.requests.since', {
+                        {[kind, displayPosition(member.position, getAppLanguage()), t('kader.requests.since', {
                           date: formatDayMonth(member.createdAt, locale),
                         })]
                           .filter(Boolean)

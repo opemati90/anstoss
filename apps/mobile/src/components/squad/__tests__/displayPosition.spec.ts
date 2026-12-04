@@ -11,7 +11,7 @@ describe('displayPosition', () => {
     expect(displayPosition('IV', 'fr')).toBe('CB')
     expect(displayPosition('rv', 'tr')).toBe('RB')
     expect(displayPosition('IV/RV', 'en')).toBe('CB/RB')
-    expect(displayPosition('ZM, OM', 'pt')).toBe('CM,CAM')
+    expect(displayPosition('ZM, OM', 'pt')).toBe('CM, CAM')
   })
 
   it('leaves anything else the coach typed untouched', () => {

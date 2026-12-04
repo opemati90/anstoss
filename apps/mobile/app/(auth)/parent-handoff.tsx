@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
+import { displayPosition } from '../../src/components/squad/squadModel'
+import { getAppLanguage } from '../../src/i18n'
 import { ActivityIndicator, StyleSheet, View } from 'react-native'
 import { useRouter } from 'expo-router'
 import { useTranslation } from 'react-i18next'
@@ -292,7 +294,7 @@ function ParentHandoffContent() {
                   key={slot.id}
                   title={slot.fullName}
                   body={
-                    [slot.position, slot.jerseyNumber ? `#${slot.jerseyNumber}` : null]
+                    [displayPosition(slot.position, getAppLanguage()), slot.jerseyNumber ? `#${slot.jerseyNumber}` : null]
                       .filter(Boolean)
                       .join(' · ') || undefined
                   }

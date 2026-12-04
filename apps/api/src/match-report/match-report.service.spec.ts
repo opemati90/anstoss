@@ -64,7 +64,11 @@ function setup(
       findMany: jest.fn(async ({ where }: any) =>
         access
           .filter((a) => matches(a, where))
-          .map((a) => ({ userId: a.userId, user: { id: a.userId, name: a.userId.toUpperCase() } })),
+          .map((a) => ({
+            userId: a.userId,
+            createdAt: a.joined ?? new Date('2026-08-01T00:00:00.000Z'),
+            user: { id: a.userId, name: a.userId.toUpperCase() },
+          })),
       ),
     },
     rsvp: {
@@ -159,6 +163,13 @@ describe('MatchReportService', () => {
     ).rejects.toThrow('part of this match')
     const report = await service.getReport('club-1', 'match-1', 'mia', DURING_WINDOW)
     expect(report.players.map((p) => p.userId).sort()).toEqual(['leo', 'mia'])
+  })
+
+  it('counts a player in the line-up even when their access row is newer than the match', async () => {
+    const { service } = setup({ lineup: { starters: [{ userId: 'late' }, { userId: 'mia' }], bench: [] } })
+    const report = await service.getReport('club-1', 'match-1', 'late', DURING_WINDOW)
+    expect(report.players.map((p) => p.userId).sort()).toEqual(['late', 'mia'])
+    expect(report.canReportOwn).toBe(true)
   })
 
   it('treats the saved line-up as taking part', async () => {
