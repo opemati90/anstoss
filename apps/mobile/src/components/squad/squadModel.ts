@@ -88,6 +88,42 @@ for (const [line, tokens] of Object.entries(LINE_TOKENS) as Array<[PositionLine,
 }
 
 /** Map a free-text position ("IV", "Torwart", "CM", "Sturm") to its line. */
+/**
+ * German position abbreviations a coach types ("TW", "IV") read as the
+ * international codes for anyone using the app in another language. Anything
+ * else the coach wrote is shown exactly as typed.
+ */
+const GERMAN_TO_INTERNATIONAL: Record<string, string> = {
+  TW: 'GK',
+  IV: 'CB',
+  LV: 'LB',
+  RV: 'RB',
+  LIB: 'SW',
+  DM: 'CDM',
+  ZDM: 'CDM',
+  ZM: 'CM',
+  OM: 'CAM',
+  ZOM: 'CAM',
+  LM: 'LM',
+  RM: 'RM',
+  LA: 'LW',
+  RA: 'RW',
+  HS: 'SS',
+  MS: 'ST',
+  ST: 'ST',
+}
+
+export function displayPosition(position: string | null | undefined, language: string): string {
+  const raw = (position ?? '').trim()
+  if (!raw || language === 'de') return raw
+  // "IV/RV" → "CB/RB": translate each part only when every part is known.
+  const parts = raw.split(/\s*([/,])\s*/)
+  const mapped = parts.map((part) =>
+    part === '/' || part === ',' ? part : GERMAN_TO_INTERNATIONAL[part.toUpperCase()],
+  )
+  return mapped.every(Boolean) ? mapped.join('') : raw
+}
+
 export function positionLine(position: string | null | undefined): PositionLine {
   const raw = normalizePositionToken(position ?? '')
   if (!raw) return 'OHNE'

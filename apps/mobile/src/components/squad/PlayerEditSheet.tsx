@@ -19,7 +19,7 @@ import {
 import { SheetHeader } from './SheetHeader'
 import { clearInjury, patchRosterMember, reportInjury, type RosterPatch } from './rosterApi'
 import { MEDIC_FEATURE_ENABLED } from './medicFeature'
-import { canMessageMember, endOfDayIso, type KaderMember } from './squadModel'
+import { canMessageMember, displayPosition, endOfDayIso, type KaderMember } from './squadModel'
 
 type PlayerEditSheetProps = {
   visible: boolean
@@ -159,7 +159,7 @@ export function PlayerEditSheet({
     ? t('kader.edit.subtitleInactive')
     : member.isNew
       ? t('kader.edit.subtitleNew')
-      : member.position || t('kader.lines.none')
+      : displayPosition(member.position, getAppLanguage()) || t('kader.lines.none')
   // "seit 2023": when this team access began.
   const sinceYear = member.createdAt ? new Date(member.createdAt).getFullYear() : null
   const identityLine = [

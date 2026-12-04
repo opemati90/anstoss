@@ -2555,7 +2555,7 @@ const base = {
     saved: 'Enregistré. Tu peux le modifier jusqu’à la fermeture.',
     openUntil: 'Saisis tes buts et passes décisives jusqu’à {{when}}.',
     closedForYou: 'Les deux jours pour saisir tes chiffres sont passés. Demande à un entraîneur si quelque chose doit changer.',
-    motmTitle: 'Homme du match',
+    motmTitle: 'Joueur du match',
     motmAsk: 'Qui a été le meilleur aujourd’hui ?',
     motmChange: 'Touche un autre joueur pour changer ton vote.',
     motmVoteFor: 'Voter pour {{name}}',

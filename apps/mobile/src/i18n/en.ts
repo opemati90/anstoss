@@ -2526,7 +2526,7 @@ const base = {
     saved: 'Saved. You can change it until the window closes.',
     openUntil: 'Enter your goals and assists until {{when}}.',
     closedForYou: 'The two days for entering your numbers are over. Ask a coach if something needs changing.',
-    motmTitle: 'Man of the match',
+    motmTitle: 'Player of the match',
     motmAsk: 'Who was the best player today?',
     motmChange: 'Tap another player to change your vote.',
     motmVoteFor: 'Vote for {{name}}',

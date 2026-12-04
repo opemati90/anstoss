@@ -6,7 +6,7 @@ import { getAppLanguage, getAppLocale } from '../../i18n'
 import { Avatar, Text } from '../ui'
 import { CARD_PADDING, hairline, RADIUS_CARD, RADIUS_SM, space } from '../../theme/tokens'
 import { availabilityPillLabel, formatDayMonth, loanOutLabel, rsvpLabel } from './format'
-import type { AvailabilityKind, KaderMember } from './squadModel'
+import { displayPosition, type AvailabilityKind, type KaderMember } from './squadModel'
 
 type KaderRowProps = {
   member: KaderMember
@@ -83,7 +83,7 @@ export function KaderRow({
   const meta = [
     member.isCoach
       ? t(member.role === 'HEAD_COACH' ? 'kader.roles.headCoach' : 'kader.roles.assistantCoach')
-      : member.position,
+      : displayPosition(member.position, getAppLanguage()),
     until,
     loanOutLabel(t, member, locale),
   ].filter(Boolean) as string[]
