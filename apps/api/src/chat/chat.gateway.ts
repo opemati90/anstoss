@@ -308,8 +308,15 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect, On
     const key = `chat:rate:${kind}:${userId}`
     if (this.rateLimitRedis) {
       try {
-        const count = await this.rateLimitRedis.incr(key)
-        if (count === 1) await this.rateLimitRedis.pexpire(key, ttlMs)
+        // Create the window and count in one transaction. A counter that was
+        // incremented but never given an expiry would lock the user out of
+        // chat history for good.
+        const replies = await this.rateLimitRedis
+          .multi()
+          .set(key, 0, 'PX', ttlMs, 'NX')
+          .incr(key)
+          .exec()
+        const count = Number(replies?.[1]?.[1] ?? 0)
         this.warnedRateLimitRedisUnavailable = false
         return count > limit
       } catch {

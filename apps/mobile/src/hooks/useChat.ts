@@ -641,9 +641,12 @@ export function useChat({ clubId, teamId, channelId, token, userId, apiUrl }: Us
       { teamId, channelId, cursor },
       (response: { data: { messages: ChatMessage[]; hasMore: boolean } }) => {
         if (socketRef.current !== socket || !isCurrent(generation)) return
-        if (response?.data) {
-          setMessages((prev) => [...response.data.messages.map(normalizeChatMessage), ...prev])
-          setHasMore(response.data.hasMore)
+        // A refused request (for example rate limited) answers with an error
+        // payload that has no messages; keep what is already on screen.
+        const older = response?.data?.messages
+        if (Array.isArray(older)) {
+          setMessages((prev) => [...older.map(normalizeChatMessage), ...prev])
+          setHasMore(Boolean(response.data.hasMore))
         }
         setLoadingHistory(false)
       },

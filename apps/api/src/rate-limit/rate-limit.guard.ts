@@ -73,6 +73,7 @@ export class RateLimitGuard implements CanActivate {
   private clubClaimIpLimiter: Ratelimit | null = null
   private anonymousSustainedLimiter: Ratelimit | null = null
   private readonly ipWindowLimiters = new Map<RateLimitType, Ratelimit[]>()
+  private lastStoreFailureLogAt = 0
 
   constructor(private readonly reflector: Reflector) {
     const redisUrl = process.env.UPSTASH_REDIS_URL?.trim()
@@ -218,12 +219,12 @@ export class RateLimitGuard implements CanActivate {
 
     if (type === 'club-claim' && this.clubClaimUserLimiter && this.clubClaimIpLimiter) {
       const userIdentifier = getRateLimitIdentifier(request)
-      const attempts = [this.clubClaimIpLimiter.limit(getIpRateLimitIdentifier(request))]
+      const attempts = [this.check(this.clubClaimIpLimiter, getIpRateLimitIdentifier(request))]
       if (userIdentifier.startsWith('user:')) {
-        attempts.push(this.clubClaimUserLimiter.limit(userIdentifier))
+        attempts.push(this.check(this.clubClaimUserLimiter, userIdentifier))
       }
-      const results = await Promise.all(attempts)
-      return applyRateLimitResults(context, results)
+      const results = (await Promise.all(attempts)).filter(isLimitResult)
+      return results.length > 0 ? applyRateLimitResults(context, results) : true
     }
 
     const baseType = IP_WINDOW_POLICIES[type]?.base ?? type
@@ -241,20 +242,86 @@ export class RateLimitGuard implements CanActivate {
           ? getClubRateLimitIdentifier(request)
           : callerIdentifier
 
-    const attempts = [limiter.limit(identifier)]
+    // Checked in order, shortest window first, stopping at the first refusal.
+    // A burst that the per-second tier already refuses must not also spend the
+    // address's 10-minute or daily allowance: on a shared connection that
+    // would let one device lock everyone else out of sign-in for the day.
     const ipIdentifier = getIpRateLimitIdentifier(request)
-    for (const ipLimiter of this.ipWindowLimiters.get(type) ?? []) {
-      attempts.push(ipLimiter.limit(ipIdentifier))
-    }
+    const steps: Array<[Ratelimit, string]> = [[limiter, identifier]]
     // Signed-in callers already have their own per-user bucket. Everyone else
     // shares the small unauthenticated surface, so cap it per address too.
     if (this.anonymousSustainedLimiter && callerIdentifier.startsWith('anon:')) {
-      attempts.push(this.anonymousSustainedLimiter.limit(ipIdentifier))
+      steps.push([this.anonymousSustainedLimiter, ipIdentifier])
+    }
+    for (const ipLimiter of this.ipWindowLimiters.get(type) ?? []) {
+      steps.push([ipLimiter, ipIdentifier])
     }
 
-    return applyRateLimitResults(context, await Promise.all(attempts))
+    const response = context.switchToHttp().getResponse()
+    let primary: LimitResult | null = null
+    for (const [stepLimiter, stepIdentifier] of steps) {
+      const result = await this.check(stepLimiter, stepIdentifier)
+      if (!result) continue
+      primary ??= result
+      if (!result.success) {
+        const retryAfterSeconds = Math.max(1, Math.ceil((result.reset - Date.now()) / 1000))
+        response.setHeader('X-RateLimit-Remaining', '0')
+        response.setHeader('X-RateLimit-Reset', result.reset.toString())
+        response.setHeader('Retry-After', retryAfterSeconds.toString())
+        throw new RateLimitExceededError(`Rate limit exceeded. Try again in ${retryAfterSeconds}s`)
+      }
+    }
+    // The headers describe the per-second tier, as they always have.
+    if (primary) {
+      response.setHeader('X-RateLimit-Remaining', primary.remaining.toString())
+      response.setHeader('X-RateLimit-Reset', primary.reset.toString())
+    }
+    return true
+  }
+
+  /**
+   * One limiter call. Returns null when the rate-limit store cannot answer in
+   * time: the API then lets the request through. Refusing every request,
+   * sign-in and health checks included, because a cache is slow would turn a
+   * small outage elsewhere into a full one here.
+   */
+  private async check(limiter: Ratelimit, identifier: string): Promise<LimitResult | null> {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+      return await Promise.race([
+        limiter.limit(identifier),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(
+            () => reject(new Error('rate-limit store timed out')),
+            RATE_LIMIT_STORE_TIMEOUT_MS,
+          )
+        }),
+      ])
+    } catch (error) {
+      const now = Date.now()
+      if (now - this.lastStoreFailureLogAt > 60_000) {
+        this.lastStoreFailureLogAt = now
+        this.logger.error(
+          `Rate-limit store unavailable; requests are passing unthrottled: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        )
+      }
+      return null
+    } finally {
+      if (timer) clearTimeout(timer)
+    }
   }
 }
+
+type LimitResult = { success: boolean; remaining: number; reset: number }
+
+function isLimitResult(value: LimitResult | null): value is LimitResult {
+  return value !== null
+}
+
+/** How long one rate-limit lookup may take before the request is let through. */
+const RATE_LIMIT_STORE_TIMEOUT_MS = 1500
 
 export function getClubRateLimitIdentifier(request: {
   params?: { clubId?: string }
@@ -267,21 +334,14 @@ export function getClubRateLimitIdentifier(request: {
   return clubId ? `club:${clubId}` : getRateLimitIdentifier(request)
 }
 
-function applyRateLimitResults(
-  context: ExecutionContext,
-  results: Array<{ success: boolean; remaining: number; reset: number }>,
-) {
-  // Advertise the limit the caller is closest to hitting, not a mix of several.
-  const tightest = results.reduce((a, b) => (b.remaining < a.remaining ? b : a))
+function applyRateLimitResults(context: ExecutionContext, results: LimitResult[]) {
+  const remaining = Math.min(...results.map((result) => result.remaining))
+  const reset = Math.max(...results.map((result) => result.reset))
   const response = context.switchToHttp().getResponse()
-  response.setHeader('X-RateLimit-Remaining', tightest.remaining.toString())
-  response.setHeader('X-RateLimit-Reset', tightest.reset.toString())
-  const blocked = results.filter((result) => !result.success)
-  if (blocked.length > 0) {
-    // Report the longest wait among the limits that actually tripped, so a
-    // well-behaved client backs off for long enough to succeed on retry.
-    const retryAt = Math.max(...blocked.map((result) => result.reset))
-    const retryAfterSeconds = Math.max(1, Math.ceil((retryAt - Date.now()) / 1000))
+  response.setHeader('X-RateLimit-Remaining', remaining.toString())
+  response.setHeader('X-RateLimit-Reset', reset.toString())
+  if (results.some((result) => !result.success)) {
+    const retryAfterSeconds = Math.max(1, Math.ceil((reset - Date.now()) / 1000))
     response.setHeader('Retry-After', retryAfterSeconds.toString())
     throw new RateLimitExceededError(`Rate limit exceeded. Try again in ${retryAfterSeconds}s`)
   }
@@ -336,7 +396,28 @@ export function getIpRateLimitIdentifier(request: {
     request.socket?.remoteAddress ||
     'anonymous'
 
-  return `anon:${String(candidate).trim()}`
+  return `anon:${rateLimitAddressKey(String(candidate))}`
+}
+
+/**
+ * The address a limit is counted against. IPv4 is used as is. An IPv6 caller
+ * is counted by its /64 network: a home or mobile line is handed a whole /64,
+ * so counting single addresses would give that one line a fresh allowance on
+ * every request.
+ */
+export function rateLimitAddressKey(address: string): string {
+  const raw = address.trim().toLowerCase().replace(/%.*$/, '')
+  const mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/.exec(raw)
+  if (mapped) return mapped[1]
+  if (isIP(raw) !== 6) return raw
+  const [head, tail] = raw.split('::')
+  const leading = head ? head.split(':') : []
+  const trailing = tail ? tail.split(':') : []
+  const groups = raw.includes('::')
+    ? [...leading, ...Array(Math.max(0, 8 - leading.length - trailing.length)).fill('0'), ...trailing]
+    : leading
+  const network = groups.slice(0, 4).map((group) => group.replace(/^0+(?=.)/, ''))
+  return `${network.join(':')}::/64`
 }
 
 function readHeader(
