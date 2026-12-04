@@ -229,6 +229,7 @@ export const ICON_MAP: Record<string, keyof typeof Ionicons.glyphMap> = {
   'chart.bar': 'stats-chart-outline',
   'chart.bar.fill': 'stats-chart',
   'magnifyingglass': 'search-outline',
+  questionmark: 'help',
   'questionmark.circle': 'help-circle-outline',
   'questionmark.circle.fill': 'help-circle',
   'link': 'link-outline',

@@ -152,14 +152,15 @@ describe('PlayerHome', () => {
     expect(await findByText('Monday training')).toBeTruthy()
     expect(mockApi.mock.calls.some(([path]) => /fixtures|season-stats/.test(path))).toBe(false)
     expect(getByLabelText('Your reply')).toBeTruthy()
-    expect(await findByText('eventFlow.rsvp.yes')).toBeTruthy()
-    expect(await findByText('eventFlow.rsvp.maybe')).toBeTruthy()
-    expect(await findByText('eventFlow.rsvp.no')).toBeTruthy()
+    // The three answers are symbols on screen; the words are their names.
+    expect(getByLabelText('eventFlow.rsvp.yes')).toBeTruthy()
+    expect(getByLabelText('eventFlow.rsvp.maybe')).toBeTruthy()
+    expect(getByLabelText('eventFlow.rsvp.no')).toBeTruthy()
   })
 
   it('RSVP Yes fires an API PUT', async () => {
-    const { findByText } = render(wrap(<PlayerHome clubId="club-1" teamId="team-1" />))
-    const yes = await findByText('eventFlow.rsvp.yes')
+    const { findByLabelText } = render(wrap(<PlayerHome clubId="club-1" teamId="team-1" />))
+    const yes = await findByLabelText('eventFlow.rsvp.yes')
     fireEvent.press(yes)
     await waitFor(() => {
       expect(mockApi).toHaveBeenCalledWith(
@@ -245,14 +246,14 @@ describe('PlayerHome', () => {
       if (path.includes('/announcements')) return Promise.resolve([])
       return Promise.resolve(null)
     })
-    const { findByText, queryByText, queryAllByText } = render(
+    const { findByText, queryByText, queryAllByLabelText } = render(
       wrap(<PlayerHome clubId="club-1" teamId="team-1" />),
     )
 
     expect(await findByText('Monday training')).toBeTruthy()
     expect(queryByText('Wednesday training')).toBeNull()
     expect(queryByText('Events waiting for you')).toBeNull()
-    expect(queryAllByText('eventFlow.rsvp.maybe')).toHaveLength(1)
+    expect(queryAllByLabelText('eventFlow.rsvp.maybe')).toHaveLength(1)
   })
 
   it('renders announcement titles', async () => {

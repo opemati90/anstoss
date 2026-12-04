@@ -468,7 +468,6 @@ export default function EventDetailScreen() {
                 disabled={pendingRsvp != null}
                 contextLabel={contextLabel}
                 accessibilityLabel={t('eventFlow.detail.yourAnswer')}
-                showIcons={false}
                 testID="event-rsvp"
               />
               {event.myRsvp === 'NO' && (event.myRsvpReason || event.myRsvpNote) ? (

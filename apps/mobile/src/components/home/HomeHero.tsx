@@ -2,7 +2,7 @@ import { memo, useCallback, useState, type ReactNode } from 'react'
 import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native'
 import { useTranslation } from 'react-i18next'
 import Svg, { Circle, Path } from 'react-native-svg'
-import { PressableScale, Text } from '../ui'
+import { Icon, PressableScale, Text } from '../ui'
 import { useClubColors } from '../../context/ClubThemeContext'
 import { hexToRgba } from '../../theme/club-theme'
 import { INK, TEXT_WHITE } from '../../theme/colors'
@@ -160,15 +160,16 @@ export function HeroSplit({ split }: { split: RsvpSplit }) {
   )
 }
 
-const OPTIONS: Array<{ status: RsvpStatus; labelKey: string }> = [
-  { status: 'YES', labelKey: 'eventFlow.rsvp.yes' },
-  { status: 'MAYBE', labelKey: 'eventFlow.rsvp.maybe' },
-  { status: 'NO', labelKey: 'eventFlow.rsvp.no' },
+const OPTIONS: Array<{ status: RsvpStatus; icon: string; labelKey: string }> = [
+  { status: 'YES', icon: 'checkmark', labelKey: 'eventFlow.rsvp.yes' },
+  { status: 'MAYBE', icon: 'questionmark', labelKey: 'eventFlow.rsvp.maybe' },
+  { status: 'NO', icon: 'xmark', labelKey: 'eventFlow.rsvp.no' },
 ]
 
 /**
- * The reply control on a club hero: a translucent white track, the chosen
- * answer as a white thumb with ink text. Same contract as RsvpControl — an
+ * The reply control on a club hero: a translucent white track with a tick,
+ * a question mark and a cross; the chosen answer is a white thumb. The words
+ * stay as each answer's screen-reader name. Same contract as RsvpControl — an
  * Absage arrives only after the reason sheet is confirmed.
  */
 export const HeroRsvp = memo(function HeroRsvp({
@@ -233,16 +234,7 @@ export const HeroRsvp = memo(function HeroRsvp({
                 pressed && !active ? { backgroundColor: hero.tint(0.08) } : null,
               ]}
             >
-              <Text
-                variant="subheadline"
-                weight="bold"
-                numberOfLines={1}
-                adjustsFontSizeToFit
-                minimumFontScale={0.8}
-                style={{ color: active ? hero.onThumb : hero.fg }}
-              >
-                {label}
-              </Text>
+              <Icon name={option.icon} size={24} color={active ? hero.onThumb : hero.fg} />
             </Pressable>
           )
         })}
