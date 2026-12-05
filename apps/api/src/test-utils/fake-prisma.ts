@@ -312,6 +312,7 @@ export const CHAT_FAKE_SCHEMA: FakeSchema = {
   },
   parentalConsent: {},
   freeAgentProfile: {},
+  actingSession: {},
   trialInvite: {
     freeAgentProfile: { kind: 'one', model: 'freeAgentProfile', from: 'freeAgentProfileId' },
   },

@@ -52,6 +52,7 @@ function makeService(
       findFirst: jest.fn().mockResolvedValue({ id: 'ta-1' }),
     },
     trialInvite: { findMany: jest.fn().mockResolvedValue([]) },
+    actingSession: { findMany: jest.fn().mockResolvedValue([]) },
     guardianRelationship: { findMany: jest.fn().mockResolvedValue([]) },
     membership: {
       findMany: jest.fn().mockResolvedValue(overrides.memberships ?? []),

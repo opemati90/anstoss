@@ -28,6 +28,7 @@ function setup(visibility = 'COACHES_ONLY', kind = 'COACHES') {
     freeAgentProfile: [],
     trialInvite: [],
     guardianRelationship: [],
+    actingSession: [],
   })
   const teams = {
     assertReadableAccess: jest.fn(async (id: string) => {
@@ -117,6 +118,23 @@ describe('Editable preset chats', () => {
     prisma.rows('membership').push({ id: 'joiner', userId: 'joiner', clubId: 'club', role: 'MEMBER', operationalRoles: [] })
     prisma.rows('teamAccess').push({ id: 'joiner', userId: 'joiner', teamId: 'team', clubId: 'club', role: 'PLAYER', phase: 'TRIAL', status: 'ACTIVE', loanEndDate: null })
     expect(await service.listReadersForChannel('chat')).toContain('joiner')
+  })
+
+  it('gives a stand-in coach the team chat while their session runs', async () => {
+    const { service, prisma } = setup('MEMBERS', 'TEAM')
+    prisma.rows('user').push({ id: 'standin', name: 'standin', dateOfBirth: new Date('1980-01-01'), deletedAt: null })
+    prisma.rows('membership').push({ id: 'standin', userId: 'standin', clubId: 'club', role: 'MEMBER', operationalRoles: [] })
+    expect(await service.listReadersForChannel('chat')).not.toContain('standin')
+    prisma.rows('actingSession').push({ id: 'as-1', actorUserId: 'standin', teamId: 'team', clubId: 'club', role: 'COACH', endedAt: null, expiresAt: new Date(Date.now() + 3_600_000) })
+    expect(await service.listReadersForChannel('chat')).toContain('standin')
+  })
+
+  it('gives a parent linked through their child the team chat', async () => {
+    const { service, prisma } = setup('MEMBERS', 'TEAM')
+    prisma.rows('user').push({ id: 'mum', name: 'mum', dateOfBirth: new Date('1980-01-01'), deletedAt: null })
+    prisma.rows('membership').push({ id: 'mum', userId: 'mum', clubId: 'club', role: 'PARENT', operationalRoles: [] })
+    prisma.rows('guardianRelationship').push({ id: 'g-1', clubId: 'club', teamId: 'team', parentUserId: 'mum', playerUserId: 'player' })
+    expect(await service.listReadersForChannel('chat')).toContain('mum')
   })
 
   it('never lets a coach remove the club owner', async () => {

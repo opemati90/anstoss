@@ -448,12 +448,16 @@ export class ChannelsService {
             select: { userId: true, teamId: true },
           })) ?? []).filter((row) => childMembers.has(row.userId))
         : []
-    const childOnTeam = new Set((childAccess ?? []).map((r) => `${r.userId}:${r.teamId}`))
-    const guardianTeamIds = (guardianRows ?? [])
-      .filter(
-        (r) => !!r.teamId && (!r.playerUserId || childOnTeam.has(`${r.playerUserId}:${r.teamId}`)),
-      )
-      .map((r) => r.teamId as string)
+    // As assertReadableAccess: a link to a team with no child named, or any
+    // team a linked child (a club member) is actively on, loans included.
+    const guardianTeamIds = [
+      ...(guardianRows ?? []).filter((r) => !!r.teamId && !r.playerUserId).map((r) => r.teamId as string),
+      ...(childAccess ?? []).map((r) => r.teamId),
+    ]
+    const standInTeamIds = ((await this.prisma.actingSession.findMany({
+      where: { actorUserId: userId, endedAt: null, expiresAt: { gt: new Date() }, clubId, role: 'COACH' },
+      select: { teamId: true },
+    })) ?? []).map((row) => row.teamId).filter((id): id is string => Boolean(id))
 
     // A transfer-market trial alone does not open a team's chats.
     const trialOnlyTeams = Array.from(new Set((teamRows ?? []).map((row) => row.teamId))).filter((teamId) =>
@@ -470,7 +474,7 @@ export class ChannelsService {
       list.push({ role: row.role as string })
       accessByTeam.set(row.teamId, list)
     }
-    const teamIds = Array.from(new Set([...accessByTeam.keys(), ...guardianTeamIds]))
+    const teamIds = Array.from(new Set([...accessByTeam.keys(), ...guardianTeamIds, ...standInTeamIds]))
     const clubManager = ['OWNER', 'ADMIN', 'COACH'].includes(membership.role as string)
     const readableTeam = (teamId: string) => teamIds.includes(teamId) || clubManager
 
@@ -1121,18 +1125,39 @@ export class ChannelsService {
       const removed = new Set((removedRows ?? []).map((row) => row.userId))
       for (const row of managers ?? []) if (!removed.has(row.userId)) readers.add(row.userId)
     }
-    for (const id of change.plus ?? []) readers.add(id)
-    if (change.without) readers.delete(change.without)
     const suspended = await tx.channelMember.findMany({
       where: { channelId: channel.id, postingSuspended: true, removed: false },
       select: { userId: true },
     })
-    const inactive = new Set((suspended ?? []).map((row) => row.userId))
+    const inactiveBefore = new Set((suspended ?? []).map((row) => row.userId))
+    const before = Array.from(readers)
+
+    const after = new Set(readers)
+    for (const id of change.plus ?? []) after.add(id)
+    if (change.without) after.delete(change.without)
+    const inactive = new Set(inactiveBefore)
     // People being brought back supervise again; a new suspension does not.
     for (const id of change.plus ?? []) inactive.delete(id)
     if (change.suspend) inactive.add(change.suspend)
-    await this.assertGroupSafeguarding(clubId, channel.teamId, Array.from(readers),
-      change.without || change.suspend ? 'GROUP_REMOVE_BREAKS_SAFEGUARD' : undefined, tx, inactive)
+    const code = change.without || change.suspend ? 'GROUP_REMOVE_BREAKS_SAFEGUARD' : undefined
+
+    // Bringing in anyone under 16 or of unknown age: the result must be safe.
+    let addsMinor = false
+    for (const id of change.plus ?? []) {
+      if (!readers.has(id) && (await this.isMinorOrUnknown(id, tx))) addsMinor = true
+    }
+    if (addsMinor) {
+      await this.assertGroupSafeguarding(clubId, channel.teamId, Array.from(after), code, tx, inactive)
+      return
+    }
+    // Otherwise refuse only a change that makes a safe chat unsafe, so a chat
+    // that is already short of adults can still be tidied up.
+    try {
+      await this.assertGroupSafeguarding(clubId, channel.teamId, before, undefined, tx, inactiveBefore)
+    } catch {
+      return
+    }
+    await this.assertGroupSafeguarding(clubId, channel.teamId, Array.from(after), code, tx, inactive)
   }
 
   /**
@@ -1173,6 +1198,19 @@ export class ChannelsService {
     for (const [userId, role] of member) {
       if (['OWNER', 'ADMIN', 'COACH'].includes(role)) out.add(userId)
     }
+    // A running stand-in coach session for this team (club members only).
+    const standIns = await this.prisma.actingSession.findMany({
+      where: {
+        actorUserId: { in: Array.from(member.keys()) },
+        endedAt: null,
+        expiresAt: { gt: new Date() },
+        teamId,
+        clubId,
+        role: 'COACH',
+      },
+      select: { actorUserId: true },
+    })
+    for (const row of standIns ?? []) out.add(row.actorUserId)
     // Guardians, exactly as assertReadableAccess: a link to this team with no
     // child named, or a linked child with active access here who is a club
     // member (a child's trial without membership does not open the team).
@@ -2477,10 +2515,33 @@ export class ChannelsService {
       select: { userId: true, role: true, clubId: true, phase: true },
     })
 
+    // Parents who reach the team through a guardian link, and stand-in
+    // coaches: people who read the team without a roster row.
+    let guardianParents: string[] = []
+    if (channel.teamId) {
+      const childIds = Array.from(new Set(teamMembers.map((m) => m.userId)))
+      const links = await this.prisma.guardianRelationship.findMany({
+        where: {
+          clubId: channel.clubId,
+          OR: [
+            { teamId: channel.teamId, playerUserId: null },
+            ...(childIds.length ? [{ playerUserId: { in: childIds } }] : []),
+          ],
+        },
+        select: { parentUserId: true },
+      })
+      guardianParents = Array.from(new Set((links ?? []).map((row) => row.parentUserId)))
+      // Stand-in coaches covering the team read it like its coaches.
+      const standIns = await this.prisma.actingSession.findMany({
+        where: { teamId: channel.teamId, clubId: channel.clubId, endedAt: null, expiresAt: { gt: new Date() }, role: 'COACH' },
+        select: { actorUserId: true },
+      })
+      guardianParents = Array.from(new Set([...guardianParents, ...(standIns ?? []).map((row) => row.actorUserId)]))
+    }
     const clubMemberships = channel.teamId
       ? await this.prisma.membership.findMany({
           where: {
-            userId: { in: Array.from(new Set(teamMembers.map((m) => m.userId))) },
+            userId: { in: Array.from(new Set([...teamMembers.map((m) => m.userId), ...guardianParents])) },
             clubId: channel.clubId,
           },
           select: { userId: true, role: true },
@@ -2494,7 +2555,7 @@ export class ChannelsService {
     // members.
     let userIds: string[]
     if (channel.teamId) {
-      const holders = Array.from(new Set(teamMembers.map((m) => m.userId)))
+      const holders = Array.from(new Set([...teamMembers.map((m) => m.userId), ...guardianParents]))
       const readable = await this.teamReadableIds(channel.clubId, channel.teamId, holders)
       userIds = holders.filter((id) => readable.has(id))
     } else {
