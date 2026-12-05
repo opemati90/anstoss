@@ -51,7 +51,7 @@ describe('inboxModel', () => {
     // A preset chat the club renamed shows the new name, even another kind's default.
     expect(conversationTitle(item({ kind: 'TEAM', title: 'Erste Herren' }), t)).toBe('Erste Herren')
     expect(conversationTitle(item({ kind: 'TEAM', title: 'Coaches' }), t)).toBe('Coaches')
-    expect(conversationTitle(item({ kind: 'COACHES', title: 'Staff room' }), t)).toBe('chatHub.kind.coaches')
+    expect(conversationTitle(item({ kind: 'COACHES', title: 'Staff room' }), t)).toBe('Staff room')
     expect(conversationTitle(item({ kind: 'CUSTOM', title: 'Fahrgemeinschaft' }), t)).toBe('Fahrgemeinschaft')
     expect(conversationTitle(item({ type: 'DM', kind: 'DM', title: 'Tim Weber' }), t)).toBe('Tim Weber')
   })

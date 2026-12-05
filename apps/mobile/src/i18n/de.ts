@@ -3117,6 +3117,7 @@ const base = {
       membersHeader_other: '{{count}} Mitglieder',
       autoMembers: 'Wer hier dabei ist, ergibt sich aus der Rolle im Team.',
       autoMembersManage: "Alle aus dem Team sind automatisch dabei. Du kannst Leute hinzufügen oder entfernen.",
+      addSeesHistory: "Wen du hinzufügst, sieht auch die bisherigen Nachrichten.",
       rename: "Umbenennen",
       renameFailed: "Der Name wurde nicht gespeichert. Versuch es noch mal.",
       addMembers: 'Mitglieder hinzufügen',

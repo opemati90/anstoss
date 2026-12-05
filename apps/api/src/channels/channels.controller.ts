@@ -240,7 +240,18 @@ export class ChannelsController {
     @CurrentUser() user: { id: string },
     @Param('teamId') teamId: string,
   ) {
-    return this.channelsService.ensureAnnouncementsChannel(user.id, teamId)
+    return this.channelsService.ensureAnnouncementsChannel(user.id, { teamId })
+  }
+
+  /** The club-wide announcements chat, created on first use (admins). */
+  @Post('clubs/:clubId/channels/announcements')
+  @HttpCode(200)
+  @RateLimit('write')
+  async ensureClubAnnouncements(
+    @CurrentUser() user: { id: string },
+    @Param('clubId') clubId: string,
+  ) {
+    return this.channelsService.ensureAnnouncementsChannel(user.id, { clubId })
   }
 
   @Post('teams/:teamId/channels/provision')

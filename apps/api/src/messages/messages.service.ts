@@ -56,12 +56,7 @@ export class MessagesService {
     if (!access.canRead) return null
 
     return this.prisma.message.findFirst({
-      where: {
-        channelId,
-        isPinned: true,
-        deletedAt: null,
-        ...(access.historyFrom ? { createdAt: { gte: access.historyFrom } } : {}),
-      },
+      where: { channelId, isPinned: true, deletedAt: null },
       include: {
         sender: {
           select: { id: true, name: true },
@@ -79,7 +74,7 @@ export class MessagesService {
     if (!message || message.deletedAt) throw new NotFoundException('Message not found')
     if (message.channelId) {
       const access = await this.channelsService.getChannelAccess(userId, message.channelId)
-      if (!access.canRead || !access.isManager) {
+      if (!access.canRead || !access.canRun) {
         throw new ForbiddenException('Only managers of this channel can pin')
       }
       // Same age gate as sending into the channel.

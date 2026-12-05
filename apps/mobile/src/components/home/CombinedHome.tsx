@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { RSVP, type EventFeedItem } from '@anstoss/shared'
 import { api, ApiError } from '../../api/client'
 import { useAdminInbox } from '../admin/useAdminInbox'
+import { useAuth } from '../../context/AuthContext'
 import { Button, Icon, PressableScale, Text } from '../ui'
 import { useClubColors } from '../../context/ClubThemeContext'
 import { RADIUS_FULL, SPACING_MD, SPACING_XL, SPACING_XS, SPACING_XXS, space } from '../../theme/tokens'
@@ -58,7 +59,9 @@ export function CombinedHome({ clubId, teamId, hats, onRefreshStateChange }: Com
   const inbox = useAdminInbox(board ? clubId : null)
   // How many people are on the team; null until known. A coach or board
   // member alone on a fresh team gets the first steps (invite, first event).
-  const [squadCount, setSquadCount] = useState<number | null>(null)
+  const { user } = useAuth()
+  // Players on this team other than you; null until known.
+  const [otherPlayers, setOtherPlayers] = useState<number | null>(null)
   // Any event ever, so "Create the first event" stays done after it passed.
   const [hadEvents, setHadEvents] = useState(false)
   const runsTeam = coaches || board
@@ -75,14 +78,21 @@ export function CombinedHome({ clubId, teamId, hats, onRefreshStateChange }: Com
         () => null,
       ),
       runsTeam
-        ? api<{ squadCount?: number }>(`/clubs/${clubId}/teams/${teamId}/roster-ops`).catch(() => null)
+        ? api<{ squadCount?: number; squad?: Array<{ userId: string; role: string }> }>(
+            `/clubs/${clubId}/teams/${teamId}/roster-ops`,
+          ).catch(() => null)
         : Promise.resolve(null),
       runsTeam
         ? api<EventFeedItem[]>(`/clubs/${clubId}/events?teamId=${teamId}&scope=past&limit=1`).catch(() => null)
         : Promise.resolve(null),
     ])
     if (mine !== seq.current) return
-    if (ops && typeof ops.squadCount === 'number') setSquadCount(ops.squadCount)
+    if (ops && Array.isArray(ops.squad)) {
+      // Counted on this team, not from your roles elsewhere in the club.
+      setOtherPlayers(ops.squad.filter((m) => m.role === 'PLAYER' && m.userId !== user?.id).length)
+    } else if (ops && typeof ops.squadCount === 'number') {
+      setOtherPlayers(ops.squadCount)
+    }
     if (Array.isArray(past) && past.length > 0) setHadEvents(true)
     if (list === null) setError(true)
     else {
@@ -91,7 +101,7 @@ export function CombinedHome({ clubId, teamId, hats, onRefreshStateChange }: Com
     }
     setLoaded(true)
     setRefreshing(false)
-  }, [clubId, runsTeam, teamId])
+  }, [clubId, runsTeam, teamId, user?.id])
 
   useFocusEffect(
     useCallback(() => {
@@ -202,7 +212,7 @@ export function CombinedHome({ clubId, teamId, hats, onRefreshStateChange }: Com
   const joinCount = inbox.inbox?.joinRequests.count ?? 0
   const duesCount = inbox.inbox?.overdueDues.count ?? 0
   // Nobody but you plays on the team yet: show how to get the team in.
-  const firstStart = runsTeam && Boolean(teamId) && squadCount !== null && squadCount <= (plays ? 1 : 0)
+  const firstStart = runsTeam && Boolean(teamId) && otherPlayers === 0
   const openEvents = events.some((event) => !event.cancelledAt) || hadEvents
 
   return (

@@ -3084,6 +3084,7 @@ const base = {
       membersHeader_other: '{{count}} membros',
       autoMembers: 'Quem está aqui depende da função de cada pessoa na equipa.',
       autoMembersManage: "Toda a equipa entra automaticamente. Podes adicionar ou remover pessoas.",
+      addSeesHistory: "Quem adicionares também vê as mensagens anteriores.",
       rename: "Mudar o nome",
       renameFailed: "O nome não foi guardado. Tenta de novo.",
       addMembers: 'Adicionar membros',

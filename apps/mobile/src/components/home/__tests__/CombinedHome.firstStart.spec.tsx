@@ -22,16 +22,22 @@ jest.mock('../../admin/useAdminInbox', () => ({
   useAdminInbox: () => ({ inbox: mockInbox, refresh: jest.fn() }),
 }))
 jest.mock('../../../context/AuthContext', () => ({
-  useAuth: () => ({ activeClub: { club: { name: 'SV Test' } } }),
+  useAuth: () => ({ user: { id: 'me' }, activeClub: { club: { name: 'SV Test' } } }),
 }))
 jest.mock('../../../utils/featureFlags', () => ({ isFeatureEnabled: () => false }))
 jest.mock('../useHomeLocale', () => ({ useHomeLocale: () => 'en' }))
 
 import { CombinedHome } from '../CombinedHome'
 
-function respond(squadCount: number) {
+/** The team's players: you (when you play) plus `others`. */
+function respond(others: number, includeMe = true) {
+  const squad = [
+    ...(includeMe ? [{ userId: 'me', role: 'PLAYER' }] : []),
+    ...Array.from({ length: others }, (_, i) => ({ userId: `p${i}`, role: 'PLAYER' })),
+    { userId: 'coach-2', role: 'HEAD_COACH' },
+  ]
   mockApi.mockImplementation(async (path: string) =>
-    path.includes('/roster-ops') ? { squadCount } : [],
+    path.includes('/roster-ops') ? { squadCount: squad.length, squad } : [],
   )
 }
 
@@ -41,8 +47,8 @@ describe('CombinedHome on a fresh team', () => {
     mockInbox = { joinRequests: { count: 0 }, overdueDues: { count: 0 } }
   })
 
-  it('shows the first steps, invite included, when you are alone on the team', async () => {
-    respond(1)
+  it('shows the first steps, invite included, when no one else plays on the team', async () => {
+    respond(0)
     const screen = render(<CombinedHome clubId="c" teamId="t" hats={['PLAYER', 'COACH', 'BOARD']} />)
     await waitFor(() => expect(screen.getByTestId('coach-first-start')).toBeTruthy())
     expect(screen.getByText('Invite your team')).toBeTruthy()
@@ -63,6 +69,13 @@ describe('CombinedHome on a fresh team', () => {
     await waitFor(() => expect(mockApi).toHaveBeenCalled())
     expect(screen.queryByText('{{count}} join requests')).toBeNull()
     expect(screen.queryByText('As board member')).toBeNull()
+  })
+
+  it('does not treat a team with one other player as empty', async () => {
+    respond(1, false)
+    const screen = render(<CombinedHome clubId="c" teamId="t" hats={['PLAYER', 'COACH']} />)
+    await waitFor(() => expect(screen.getByText('Nothing planned yet')).toBeTruthy())
+    expect(screen.queryByTestId('coach-first-start')).toBeNull()
   })
 
   it('lists join requests when there are some', async () => {

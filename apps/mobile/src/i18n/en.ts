@@ -3076,6 +3076,7 @@ const base = {
       membersHeader_other: '{{count}} members',
       autoMembers: 'Who’s in here follows from each person’s role on the team.',
       autoMembersManage: "Everyone on the team is in automatically. You can add or remove people.",
+      addSeesHistory: "People you add can read the chat’s earlier messages too.",
       rename: "Rename",
       renameFailed: "Couldn’t save the name. Try again.",
       addMembers: 'Add members',

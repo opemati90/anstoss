@@ -3483,6 +3483,7 @@ const base = {
       membersHeader_other: '{{count}} üye',
       autoMembers: 'Burada kimin olduğu takımdaki rolüne göre belirlenir.',
       autoMembersManage: "Takımdaki herkes otomatik olarak dahil. Kişi ekleyip çıkarabilirsin.",
+      addSeesHistory: "Eklediğin kişiler önceki mesajları da görebilir.",
       rename: "Yeniden adlandır",
       renameFailed: "Ad kaydedilemedi. Tekrar dene.",
       addMembers: 'Üye ekle',

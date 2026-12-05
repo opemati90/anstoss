@@ -240,7 +240,6 @@ describe('ChatGateway.handleSearch', () => {
 
     const mockChannelsService = {
       listForUser: jest.fn().mockResolvedValue([]),
-      grantFloors: jest.fn().mockResolvedValue(new Map()),
     }
     const mockModerationService = {
       listBlockedUserIds: jest.fn().mockResolvedValue([]),
@@ -318,8 +317,7 @@ describe('ChatGateway.handleSearch', () => {
           teamId: 'team-1',
           deletedAt: null,
           content: { contains: 'hello', mode: 'insensitive' },
-          // Hand-added members search from when they were added (none here).
-          AND: [{ OR: [{ channelId: { in: [] } }] }],
+          channelId: { in: [] },
         },
         take: 20,
       }),

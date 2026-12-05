@@ -40,13 +40,11 @@ function setup(visibility = 'COACHES_ONLY', kind = 'COACHES') {
 }
 
 describe('Editable preset chats', () => {
-  it('lets the team coach add a player, who reads only from when they were added', async () => {
+  it('lets the team coach add a player to the coaches chat', async () => {
     const { service } = setup()
     expect((await service.getChannelAccess('player', 'chat')).canRead).toBe(false)
     await expect(service.addChannelMembers('coach', 'club', 'chat', ['player'])).resolves.toEqual({ added: 1 })
-    const access = await service.getChannelAccess('player', 'chat')
-    expect(access.canRead).toBe(true)
-    expect(access.historyFrom).toBeInstanceOf(Date)
+    expect((await service.getChannelAccess('player', 'chat')).canRead).toBe(true)
     expect(await service.listReadersForChannel('chat')).toContain('player')
   })
 
@@ -65,6 +63,13 @@ describe('Editable preset chats', () => {
     await expect(service.addChannelMembers('coach', 'club', 'chat', ['player'])).rejects.toThrow(ForbiddenException)
     await expect(service.addChannelMembers('admin', 'club', 'chat', ['player'])).resolves.toEqual({ added: 1 })
     expect((await service.getChannelAccess('player', 'chat')).canRead).toBe(true)
+  })
+
+  it('keeps an admin removal locked when a coach removes the same person again', async () => {
+    const { service } = setup('MEMBERS', 'TEAM')
+    await service.removeChannelMember('admin', 'club', 'chat', 'player')
+    await service.removeChannelMember('coach', 'club', 'chat', 'player')
+    await expect(service.addChannelMembers('coach', 'club', 'chat', ['player'])).rejects.toThrow(ForbiddenException)
   })
 
   it('lets the coach who removed someone add them back', async () => {

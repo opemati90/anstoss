@@ -506,6 +506,13 @@ export default function ConversationInfoScreen() {
                     />
                   ))
               : null}
+            {adding && !isCustom ? (
+              <View style={styles.pad}>
+                <Text variant="footnote" color="secondary">
+                  {t('chatHub.info.addSeesHistory')}
+                </Text>
+              </View>
+            ) : null}
             {members === null ? (
               <View style={styles.pad}>
                 <Skeleton width="60%" height={16} />
@@ -604,7 +611,7 @@ export default function ConversationInfoScreen() {
           </SectionGroup>
         ) : null}
 
-        {kind === 'channel' && amMember ? (
+        {kind === 'channel' && (isCustom ? amMember : Boolean(channel)) ? (
           <SectionGroup>
             <ListRow
               title={t('chatHub.info.leave')}

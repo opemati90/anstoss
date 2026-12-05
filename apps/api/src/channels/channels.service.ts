@@ -76,8 +76,6 @@ export type ChannelAccessResult = {
    * chats and groups; club admins for club-wide chats.
    */
   canRun?: boolean
-  /** Hand-added to a preset chat: history starts when they were added. */
-  historyFrom?: Date
 }
 
 /** A mute is active while muted is set and mutedUntil (if any) is ahead. */
@@ -682,7 +680,7 @@ export class ChannelsService {
               userId,
               OR: [
                 { channelId: { in: customIds } },
-                // Added to a preset chat by hand: history starts when added.
+                // Added to a preset chat by hand: unread counts from then.
                 { channelId: { in: presetIds }, granted: true },
               ],
             },
@@ -1047,7 +1045,6 @@ export class ChannelsService {
           this.userMayWrite(channel, access, Boolean(grant)),
         isManager: this.isCoach(access) || this.isAdmin(access),
         canRun: this.isTeamStaff(access),
-        historyFrom: grant && !roleRead ? grant.createdAt : undefined,
       }
     }
 
@@ -1075,7 +1072,6 @@ export class ChannelsService {
         this.userMayWrite(channel, access, Boolean(grant)),
       isManager: this.isAdmin(access),
       canRun: this.isAdmin(access),
-      historyFrom: grant && !roleRead ? grant.createdAt : undefined,
     }
   }
 
@@ -1088,25 +1084,33 @@ export class ChannelsService {
     return row?.granted && !row.removed ? { createdAt: row.createdAt } : null
   }
 
+  /**
+   * The group safeguarding rule over a preset chat's resulting audience:
+   * no minors without an active supervisor (suspended staff do not count).
+   */
+  private async assertPresetSafeguarding(
+    clubId: string,
+    channel: ChannelAccessResult['channel'],
+    tx: Prisma.TransactionClient,
+    change: { plus?: string[]; without?: string; suspend?: string },
+  ): Promise<void> {
+    const readers = new Set(await this.readersFor(channel))
+    for (const id of change.plus ?? []) readers.add(id)
+    if (change.without) readers.delete(change.without)
+    const suspended = await tx.channelMember.findMany({
+      where: { channelId: channel.id, postingSuspended: true, removed: false },
+      select: { userId: true },
+    })
+    const inactive = new Set((suspended ?? []).map((row) => row.userId))
+    if (change.suspend) inactive.add(change.suspend)
+    await this.assertGroupSafeguarding(clubId, channel.teamId, Array.from(readers),
+      change.without || change.suspend ? 'GROUP_REMOVE_BREAKS_SAFEGUARD' : undefined, tx, inactive)
+  }
+
   /** Whether a manager context (reloaded under the member lock) runs this chat. */
   private runsChannel(channel: { kind: string; teamId: string | null }, actor: AccessCtx): boolean {
     if (channel.kind === 'CUSTOM' || channel.teamId) return this.isTeamStaff(actor)
     return this.isAdmin(actor)
-  }
-
-  /** Per chat, the date a caller's hand-added membership started. */
-  async grantFloors(userId: string, channelIds: string[]): Promise<Map<string, Date>> {
-    if (channelIds.length === 0) return new Map()
-    const rows = await this.prisma.channelMember.findMany({
-      where: { userId, channelId: { in: channelIds }, granted: true, removed: false },
-      select: { channelId: true, createdAt: true },
-    })
-    return new Map((rows ?? []).map((row) => [row.channelId, row.createdAt]))
-  }
-
-  /** Lower bound on message dates this caller may see in a chat, if any. */
-  historyFloor(access: Pick<ChannelAccessResult, 'historyFrom'>): Date | undefined {
-    return access.historyFrom
   }
 
   async assertReadableChannel(userId: string, channelId: string): Promise<ChannelAccessResult> {
@@ -1261,9 +1265,10 @@ export class ChannelsService {
       return this.withMemberModeration(userId, result, members)
     }
 
-    // Managers see removed members too, so they can add them back.
-    const readerIds = await this.readersFor(channel, isManager)
-    const removedIds = isManager
+    // The people who run the chat see removed members too, to add them back.
+    const runs = Boolean(result.canRun)
+    const readerIds = await this.readersFor(channel, runs)
+    const removedIds = runs
       ? new Set(
           ((await this.prisma.channelMember.findMany({
             where: { channelId, removed: true },
@@ -1284,12 +1289,12 @@ export class ChannelsService {
     const members: ChatChannelMember[] = users.map((u) => ({
       userId: u.id,
       name: u.name ?? 'Unknown',
-      email: isManager ? u.email ?? null : null,
+      email: runs ? u.email ?? null : null,
       avatarUrl: u.avatarUrl ?? null,
       role: roleByUser.get(u.id) ?? 'PLAYER',
       isMember: !removedIds.has(u.id),
     }))
-    if (isManager) {
+    if (runs) {
       // Who could be added: the team for a team chat, the club for a club chat.
       const inList = new Set(members.map((m) => m.userId))
       const pool = channel.teamId
@@ -1348,7 +1353,7 @@ export class ChannelsService {
     const roles = new Map((memberships ?? []).map((row) => [row.userId, row.role]))
     const actorRole = result.access.membership?.role
     const canModerate = result.isManager && this.isAdmin(result.access)
-    const presetManager = result.isManager && result.channel.kind !== 'CUSTOM'
+    const presetManager = Boolean(result.canRun) && result.channel.kind !== 'CUSTOM'
     return members.filter((member) => canModerate || presetManager || !byUser.get(member.userId)?.removed).map((member) => {
       const restriction = byUser.get(member.userId)
       return {
@@ -1483,12 +1488,29 @@ export class ChannelsService {
    * New teams have no announcements chat. The first time team staff post an
    * announcement it is created, unless the club deleted it, which stays final.
    */
-  async ensureAnnouncementsChannel(userId: string, teamId: string): Promise<{ id: string }> {
-    const access = await this.teamsService.assertReadableAccess(userId, teamId)
-    if (!this.isTeamStaff(access)) {
-      throw new ForbiddenException('Only the team staff can post announcements')
+  async ensureAnnouncementsChannel(
+    userId: string,
+    scope: { teamId: string } | { clubId: string },
+  ): Promise<{ id: string }> {
+    let clubId: string
+    let teamId: string | null
+    if ('teamId' in scope) {
+      const access = await this.teamsService.assertReadableAccess(userId, scope.teamId)
+      if (!this.isTeamStaff(access)) {
+        throw new ForbiddenException('Only the team staff can post announcements')
+      }
+      clubId = access.team.clubId
+      teamId = scope.teamId
+    } else {
+      const membership = await this.prisma.membership.findFirst({
+        where: { userId, clubId: scope.clubId }, select: { role: true },
+      })
+      if (!membership || !['OWNER', 'ADMIN'].includes(membership.role as string)) {
+        throw new ForbiddenException('Only club admins can post club announcements')
+      }
+      clubId = scope.clubId
+      teamId = null
     }
-    const clubId = access.team.clubId
     const existing = await this.prisma.channel.findFirst({
       where: { clubId, teamId, kind: 'ANNOUNCEMENTS' },
       select: { id: true, archivedAt: true },
@@ -1592,6 +1614,9 @@ export class ChannelsService {
             resulting.map((member) => member.userId), 'GROUP_REMOVE_BREAKS_SAFEGUARD', tx,
             new Set(resulting.filter((member) => member.postingSuspended).map((member) => member.userId)))
         }
+      } else if (action !== 'restore' && !(await this.isMinorOrUnknown(targetUserId, tx))) {
+        await this.assertPresetSafeguarding(clubId, result.channel, tx,
+          action === 'remove' ? { without: targetUserId } : { suspend: targetUserId })
       }
       // Restore removes only restrictions, never base membership requirements.
       const data = {
@@ -1732,8 +1757,7 @@ export class ChannelsService {
       }
       const additions = targets.filter((id) => !readers.has(id) || rowBy.get(id)?.removed)
       // Same safety rule as private groups: no unsupervised minors.
-      await this.assertGroupSafeguarding(clubId, channel.teamId,
-        [...Array.from(readers), ...additions], undefined, tx)
+      await this.assertPresetSafeguarding(clubId, channel, tx, { plus: additions })
       const changed: string[] = []
       for (const target of additions) {
         // Role-derived members only need their removal lifted; others are
@@ -1777,9 +1801,9 @@ export class ChannelsService {
     await this.prisma.$transaction(async (tx) => {
       const actor = await this.lockChannelMembers(tx, channel.id, clubId, userId, false)
       if (!self && !this.runsChannel(channel, actor)) throw new ForbiddenException('Only managers can remove members')
-      if (!self && !(await this.isMinorOrUnknown(targetUserId, tx))) {
-        const remaining = (await this.readersFor(channel)).filter((id) => id !== targetUserId)
-        await this.assertGroupSafeguarding(clubId, channel.teamId, remaining, 'GROUP_REMOVE_BREAKS_SAFEGUARD', tx)
+      // Leaving or removing someone must not leave minors unsupervised.
+      if (!(await this.isMinorOrUnknown(targetUserId, tx))) {
+        await this.assertPresetSafeguarding(clubId, channel, tx, { without: targetUserId })
       }
       if (!self) {
         const [actor, target] = await Promise.all([
@@ -1792,10 +1816,16 @@ export class ChannelsService {
           throw new ForbiddenException('You cannot remove this member')
         }
       }
+      const existing = await tx.channelMember.findUnique({
+        where: { channelId_userId: { channelId: channel.id, userId: targetUserId } },
+        select: { adminLocked: true },
+      })
+      // An admin's removal stays locked, whoever touches the row next.
+      const adminLocked = Boolean(existing?.adminLocked) || (!self && this.isAdmin(actor))
       await tx.channelMember.upsert({
         where: { channelId_userId: { channelId: channel.id, userId: targetUserId } },
-        create: { channelId: channel.id, userId: targetUserId, removed: true, adminLocked: !self && this.isAdmin(actor) },
-        update: { removed: true, granted: false, adminLocked: !self && this.isAdmin(actor) },
+        create: { channelId: channel.id, userId: targetUserId, removed: true, adminLocked },
+        update: { removed: true, granted: false, adminLocked },
       })
       await tx.auditLog.create({ data: {
         clubId, type: 'CHAT_MEMBER_REMOVED', actorType: 'user', actorId: userId,
@@ -1901,12 +1931,11 @@ export class ChannelsService {
     channelId: string,
     tab: ChatMediaTab,
   ): Promise<ChatMediaItem[]> {
-    const access = await this.assertClubChannel(userId, clubId, channelId)
+    await this.assertClubChannel(userId, clubId, channelId)
     const rows = await this.prisma.message.findMany({
       where: {
         channelId,
         deletedAt: null,
-        ...(access.historyFrom ? { createdAt: { gte: access.historyFrom } } : {}),
         ...(chatMediaWhere(tab) as Prisma.MessageWhereInput),
       },
       select: {
@@ -2012,9 +2041,15 @@ export class ChannelsService {
   async postSystemMessage(clubId: string, teamId: string, content: string): Promise<void> {
     await this.ensureTeamChannels(clubId, teamId)
 
-    const channel = await this.prisma.channel.findFirst({
-      where: { clubId, teamId, kind: 'ANNOUNCEMENTS' },
-    })
+    // The announcements chat when the team has one, else the team chat
+    // (new teams start without announcements; deleted chats stay deleted).
+    const channel =
+      (await this.prisma.channel.findFirst({
+        where: { clubId, teamId, kind: 'ANNOUNCEMENTS', archivedAt: null },
+      })) ??
+      (await this.prisma.channel.findFirst({
+        where: { clubId, teamId, kind: 'TEAM', archivedAt: null },
+      }))
     if (!channel) return
 
     const message = await this.prisma.message.create({
@@ -2295,15 +2330,26 @@ export class ChannelsService {
         }),
         this.prisma.guardianRelationship.findMany({
           where: { clubId: channel.clubId, teamId: channel.teamId, parentUserId: { in: eligible } },
-          select: { parentUserId: true },
+          select: { parentUserId: true, playerUserId: true },
         }),
       ])
+      // A guardian counts only while a linked child is still on the team.
+      const childIds = Array.from(new Set((guardians ?? [])
+        .map((row) => row.playerUserId).filter((id): id is string => Boolean(id))))
+      const childrenOnTeam = new Set(childIds.length
+        ? ((await this.prisma.teamAccess.findMany({
+            where: { teamId: channel.teamId, userId: { in: childIds }, ...activeTeamAccessWhere() },
+            select: { userId: true },
+          })) ?? []).map((row) => row.userId)
+        : [])
       const managers = new Set((stillMembers ?? [])
         .filter((row) => ['OWNER', 'ADMIN', 'COACH'].includes(row.role as string))
         .map((row) => row.userId))
       const team = new Set([
         ...(onTeam ?? []).map((row) => row.userId),
-        ...(guardians ?? []).map((row) => row.parentUserId),
+        ...(guardians ?? [])
+          .filter((row) => !row.playerUserId || childrenOnTeam.has(row.playerUserId))
+          .map((row) => row.parentUserId),
       ])
       eligible = eligible.filter((id) => managers.has(id) || team.has(id))
     }

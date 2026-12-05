@@ -66,11 +66,16 @@ export function AnnounceSheet({ clubId, teamId, visible, onClose }: AnnounceShee
         : `/clubs/${clubId}/channels`
       const channels = await api<Channel[]>(channelsUrl)
       // New teams have no announcements chat yet: the first post creates it.
+      // Only this team's announcements (the team list also carries club-wide
+      // chats), or the club's own when posting club-wide.
       const ch =
-        channels.find((channel) => channel.kind === 'ANNOUNCEMENTS') ??
-        (teamId
-          ? await api<{ id: string }>(`/teams/${teamId}/channels/announcements`, { method: 'POST' })
-          : null)
+        channels.find(
+          (channel) => channel.kind === 'ANNOUNCEMENTS' && (teamId ? channel.teamId === teamId : !channel.teamId),
+        ) ??
+        (await api<{ id: string }>(
+          teamId ? `/teams/${teamId}/channels/announcements` : `/clubs/${clubId}/channels/announcements`,
+          { method: 'POST' },
+        ))
       if (!ch) throw new Error('No announcements channel')
 
       // Post message — title + optional body as second paragraph

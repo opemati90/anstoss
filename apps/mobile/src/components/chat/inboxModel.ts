@@ -17,14 +17,16 @@ export function routeKindFor(item: Pick<InboxItem, 'type'>): ConversationKind {
 const SEEDED_NAMES: Record<string, string[]> = {
   TEAM: ['Team'],
   ANNOUNCEMENTS: ['Announcements'],
-  COACHES: ['Coaches', 'Staff room'],
   PARENTS: ['Parents'],
   CLUB_NEWS: ['Club news'],
 }
 
 /** Whether a preset chat still carries the name the server gave it. */
-export function hasSeededName(kind: string, name: string | null | undefined): boolean {
-  return !name || (SEEDED_NAMES[kind] ?? []).includes(name)
+export function hasSeededName(kind: string, name: string | null | undefined, teamId?: string | null): boolean {
+  if (!name) return true
+  // A team's coaches chat was seeded "Coaches"; the club-wide one "Staff room".
+  if (kind === 'COACHES') return name === (teamId ? 'Coaches' : 'Staff room')
+  return (SEEDED_NAMES[kind] ?? []).includes(name)
 }
 
 /**
@@ -38,7 +40,7 @@ export function conversationTitle(
 ): string {
   if (item.type === 'DM') return item.title || t('chatHub.unknownPerson')
   // A preset chat the club renamed keeps its new name.
-  if (item.kind !== 'CUSTOM' && item.title && !hasSeededName(item.kind, item.title)) return item.title
+  if (item.kind !== 'CUSTOM' && item.title && !hasSeededName(item.kind, item.title, item.teamId)) return item.title
   switch (item.kind) {
     case 'TEAM':
       return t('chatHub.kind.team')

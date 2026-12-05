@@ -3099,6 +3099,7 @@ const base = {
       membersHeader_other: '{{count}} membri',
       autoMembers: 'Chi fa parte di questa chat dipende dal ruolo nella squadra.',
       autoMembersManage: "Tutta la squadra è dentro automaticamente. Puoi aggiungere o togliere persone.",
+      addSeesHistory: "Chi aggiungi vede anche i messaggi precedenti.",
       rename: "Rinomina",
       renameFailed: "Il nome non è stato salvato. Riprova.",
       addMembers: 'Aggiungi membri',
