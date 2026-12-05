@@ -268,8 +268,9 @@ describe('ActingService', () => {
     await expect(service.sweepFinishedSessions()).rejects.toThrow('redis timeout')
     // The window did not move: the next sweep retries a.
     expect(await service.sweepFinishedSessions()).toBe(1)
-    const emitted = (events as unknown as { emitAsync: jest.Mock }).emitAsync.mock.calls.map((c) => c[1].userId)
-    expect(emitted).toEqual(['a', 'a'])
+    const calls = (events as unknown as { emitAsync: jest.Mock }).emitAsync.mock.calls
+    expect(calls.map((c) => c[0])).toEqual(['acting.session.finished', 'acting.session.finished'])
+    expect(calls.map((c) => c[1].userId)).toEqual(['a', 'a'])
   })
 
   it('throws a named error when nothing is running', async () => {

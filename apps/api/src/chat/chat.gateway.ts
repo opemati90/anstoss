@@ -451,6 +451,15 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect, On
     for (const socket of sockets) socket.disconnect(true)
   }
 
+  /**
+   * The stand-in sweep needs to know when a disconnect failed so it can retry:
+   * this event surfaces errors to emitAsync instead of swallowing them.
+   */
+  @OnEvent('acting.session.finished', { suppressErrors: false })
+  async onActingSessionFinished(payload: { userId: string }) {
+    await this.onRealtimeAccessChanged(payload)
+  }
+
   @OnEvent('auth.apple.revoked', { suppressErrors: false })
   async onAppleRevoked(payload: { identityId: string }) {
     if (this.server) await disconnectRevokedAppleSessions(this.prisma, this.server, payload.identityId)

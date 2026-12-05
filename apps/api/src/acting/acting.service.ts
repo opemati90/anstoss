@@ -112,7 +112,20 @@ export class ActingService implements OnModuleInit, OnModuleDestroy {
    * through, so a failure is retried. People who already run a newer
    * session were disconnected when they switched and are left alone.
    */
+  private sweeping = false
+
   async sweepFinishedSessions(now = new Date()): Promise<number> {
+    // One sweep at a time; a slow one simply delays the next.
+    if (this.sweeping) return 0
+    this.sweeping = true
+    try {
+      return await this.sweepWindow(now)
+    } finally {
+      this.sweeping = false
+    }
+  }
+
+  private async sweepWindow(now: Date): Promise<number> {
     const since = this.sweptUntil
     const rows = await this.prisma.actingSession.findMany({
       where: {
@@ -133,9 +146,9 @@ export class ActingService implements OnModuleInit, OnModuleDestroy {
     const due = actors.filter((id) => !running.has(id))
     for (const userId of due) {
       // emitAsync waits for the gateway's disconnect and rejects if it fails.
-      await this.events?.emitAsync('realtime.access.changed', { userId })
+      await this.events?.emitAsync('acting.session.finished', { userId })
     }
-    this.sweptUntil = now
+    if (now > this.sweptUntil) this.sweptUntil = now
     return due.length
   }
 
