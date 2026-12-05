@@ -1,4 +1,5 @@
-import { Injectable, Logger } from '@nestjs/common'
+import { Injectable, Logger, Optional } from '@nestjs/common'
+import { EventEmitter2 } from '@nestjs/event-emitter'
 import { TeamRole } from '@prisma/client'
 import {
   ActingSessionForbiddenError,
@@ -73,7 +74,19 @@ export class ActingService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly push: PushService,
+    @Optional() private readonly events?: EventEmitter2,
   ) {}
+
+  /**
+   * Live chat connections were authorized while the session ran; drop them
+   * when it ends or runs out so the stand-in stops receiving messages.
+   */
+  private dropLiveAccess(userId: string, afterMs = 0) {
+    if (!this.events) return
+    const emit = () => this.events?.emit('realtime.access.changed', { userId })
+    if (afterMs <= 0) emit()
+    else setTimeout(emit, afterMs + 1_000).unref?.()
+  }
 
   /**
    * Teams the caller may stand in for: in scope (any team for Vorstand, own
@@ -157,6 +170,9 @@ export class ActingService {
         include: SESSION_INCLUDE,
       })
     })) as SessionRow
+    // A replaced session ends now; this one ends when it expires.
+    this.dropLiveAccess(userId)
+    this.dropLiveAccess(userId, input.durationMin * 60_000)
 
     const actor = await this.prisma.user.findUnique({
       where: { id: userId },
@@ -219,6 +235,7 @@ export class ActingService {
       summary: `Vertretung beendet · ${row.team.displayName || row.team.name}`,
       metadata: { actingSessionId: row.id, teamId: row.teamId },
     })
+    this.dropLiveAccess(userId)
     return toDto(row)
   }
 

@@ -70,8 +70,9 @@ function build(opts: {
   }
   const audit = { log: jest.fn().mockResolvedValue(undefined) }
   const push = { sendToUserLocalized: jest.fn().mockResolvedValue(undefined) }
-  const service = new ActingService(prisma as never, audit as never, push as never)
-  return { service, prisma, tx, audit, push, sessions }
+  const events = { emit: jest.fn() }
+  const service = new ActingService(prisma as never, audit as never, push as never, events as never)
+  return { service, prisma, tx, audit, push, sessions, events }
 }
 
 describe('actingScopeFor', () => {
@@ -245,6 +246,12 @@ describe('ActingService', () => {
     )
     expect(dto.endedAt).not.toBeNull()
     expect(audit.log).toHaveBeenCalledWith(expect.objectContaining({ type: 'acting_session.ended' }))
+  })
+
+  it('closes the stand-in’s live chat connections when the session ends', async () => {
+    const { service, events } = build({ active: { id: 'as1', clubId: 'c1' } as never })
+    await service.end('as1', 'actor')
+    expect(events.emit).toHaveBeenCalledWith('realtime.access.changed', { userId: 'actor' })
   })
 
   it('throws a named error when nothing is running', async () => {

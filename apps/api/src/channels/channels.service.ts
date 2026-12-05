@@ -1130,14 +1130,39 @@ export class ChannelsService {
       select: { userId: true },
     })
     const inactiveBefore = new Set((suspended ?? []).map((row) => row.userId))
+    // In a read-only chat (announcements, club news) only those who can post
+    // can supervise: everyone else counts as neither staff nor guardian.
+    if (channel.kind === 'ANNOUNCEMENTS' || channel.kind === 'CLUB_NEWS') {
+      const everyone = Array.from(new Set([...readers, ...(change.plus ?? [])]))
+      const [admins, coaches] = await Promise.all([
+        tx.membership.findMany({
+          where: { clubId, userId: { in: everyone }, role: { in: ['OWNER', 'ADMIN'] as never } },
+          select: { userId: true },
+        }),
+        channel.kind === 'ANNOUNCEMENTS' && channel.teamId
+          ? tx.teamAccess.findMany({
+              where: {
+                teamId: channel.teamId, userId: { in: everyone }, phase: { not: 'TRIAL' },
+                role: { in: ['HEAD_COACH', 'ASSISTANT_COACH'] as never }, ...activeTeamAccessWhere(),
+              },
+              select: { userId: true },
+            })
+          : Promise.resolve([] as Array<{ userId: string }>),
+      ])
+      const posters = new Set([...(admins ?? []), ...(coaches ?? [])].map((row) => row.userId))
+      for (const id of everyone) if (!posters.has(id)) inactiveBefore.add(id)
+    }
     const before = Array.from(readers)
 
     const after = new Set(readers)
     for (const id of change.plus ?? []) after.add(id)
     if (change.without) after.delete(change.without)
     const inactive = new Set(inactiveBefore)
-    // People being brought back supervise again; a new suspension does not.
-    for (const id of change.plus ?? []) inactive.delete(id)
+    // People being brought back supervise again (unless they cannot post);
+    // a new suspension does not.
+    for (const id of change.plus ?? []) {
+      if ((suspended ?? []).some((row) => row.userId === id)) inactive.delete(id)
+    }
     if (change.suspend) inactive.add(change.suspend)
     const code = change.without || change.suspend ? 'GROUP_REMOVE_BREAKS_SAFEGUARD' : undefined
 
