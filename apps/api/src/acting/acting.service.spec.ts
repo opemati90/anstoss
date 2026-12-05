@@ -254,6 +254,18 @@ describe('ActingService', () => {
     expect(events.emit).toHaveBeenCalledWith('realtime.access.changed', { userId: 'actor' })
   })
 
+  it('closes live chat once for sessions that ended or expired', async () => {
+    const { service, prisma, events } = build({})
+    ;(prisma.actingSession as unknown as { findMany: jest.Mock }).findMany = jest.fn().mockResolvedValue([
+      { id: 's-ended', actorUserId: 'a' },
+      { id: 's-expired', actorUserId: 'b' },
+    ])
+    expect(await service.sweepFinishedSessions()).toBe(2)
+    expect(events.emit).toHaveBeenCalledWith('realtime.access.changed', { userId: 'a' })
+    expect(events.emit).toHaveBeenCalledWith('realtime.access.changed', { userId: 'b' })
+    expect(await service.sweepFinishedSessions()).toBe(0)
+  })
+
   it('throws a named error when nothing is running', async () => {
     const { service } = build({ active: null })
     await expect(service.end('as1', 'actor')).rejects.toBeInstanceOf(ActingSessionNotActiveError)

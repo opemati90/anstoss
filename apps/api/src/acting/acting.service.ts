@@ -1,4 +1,4 @@
-import { Injectable, Logger, Optional } from '@nestjs/common'
+import { Injectable, Logger, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common'
 import { EventEmitter2 } from '@nestjs/event-emitter'
 import { TeamRole } from '@prisma/client'
 import {
@@ -67,7 +67,7 @@ function toDto(row: SessionRow): ActingSessionDto {
  * replaces any running session of the same actor.
  */
 @Injectable()
-export class ActingService {
+export class ActingService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(ActingService.name)
 
   constructor(
@@ -78,14 +78,48 @@ export class ActingService {
   ) {}
 
   /**
-   * Live chat connections were authorized while the session ran; drop them
-   * when it ends or runs out so the stand-in stops receiving messages.
+   * Live chat connections were authorized while a session ran; drop them when
+   * it ends or runs out so the stand-in stops receiving messages. Expiry is
+   * found by a sweep over the database (survives restarts and deploys).
    */
-  private dropLiveAccess(userId: string, afterMs = 0) {
-    if (!this.events) return
-    const emit = () => this.events?.emit('realtime.access.changed', { userId })
-    if (afterMs <= 0) emit()
-    else setTimeout(emit, afterMs + 1_000).unref?.()
+  private dropLiveAccess(userId: string) {
+    this.events?.emit('realtime.access.changed', { userId })
+  }
+
+  private sweepTimer: NodeJS.Timeout | null = null
+  private readonly swept = new Set<string>()
+
+  onModuleInit() {
+    if (!this.events || process.env.NODE_ENV === 'test') return
+    this.sweepTimer = setInterval(() => void this.sweepFinishedSessions(), 60_000)
+    this.sweepTimer.unref?.()
+  }
+
+  onModuleDestroy() {
+    if (this.sweepTimer) clearInterval(this.sweepTimer)
+  }
+
+  /** Sessions that ended or expired in the last hour: close their live chat once. */
+  async sweepFinishedSessions(now = new Date()): Promise<number> {
+    const since = new Date(now.getTime() - 60 * 60_000)
+    const rows = await this.prisma.actingSession.findMany({
+      where: {
+        OR: [
+          { endedAt: { gte: since, lte: now } },
+          { endedAt: null, expiresAt: { gte: since, lte: now } },
+        ],
+      },
+      select: { id: true, actorUserId: true },
+    })
+    let dropped = 0
+    for (const row of rows ?? []) {
+      if (this.swept.has(row.id)) continue
+      this.swept.add(row.id)
+      this.dropLiveAccess(row.actorUserId)
+      dropped += 1
+    }
+    if (this.swept.size > 5_000) this.swept.clear()
+    return dropped
   }
 
   /**
@@ -170,9 +204,8 @@ export class ActingService {
         include: SESSION_INCLUDE,
       })
     })) as SessionRow
-    // A replaced session ends now; this one ends when it expires.
+    // A replaced session ends now (its expiry is picked up by the sweep).
     this.dropLiveAccess(userId)
-    this.dropLiveAccess(userId, input.durationMin * 60_000)
 
     const actor = await this.prisma.user.findUnique({
       where: { id: userId },
@@ -226,6 +259,8 @@ export class ActingService {
       }),
     )) as SessionRow
 
+    // Revoke first: the audit write must not be able to skip it.
+    this.dropLiveAccess(userId)
     await this.audit.log({
       clubId: row.clubId,
       type: 'acting_session.ended',
@@ -235,7 +270,6 @@ export class ActingService {
       summary: `Vertretung beendet · ${row.team.displayName || row.team.name}`,
       metadata: { actingSessionId: row.id, teamId: row.teamId },
     })
-    this.dropLiveAccess(userId)
     return toDto(row)
   }
 

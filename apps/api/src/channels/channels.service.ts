@@ -1130,6 +1130,7 @@ export class ChannelsService {
       select: { userId: true },
     })
     const inactiveBefore = new Set((suspended ?? []).map((row) => row.userId))
+    const cannotPost = new Set<string>()
     // In a read-only chat (announcements, club news) only those who can post
     // can supervise: everyone else counts as neither staff nor guardian.
     if (channel.kind === 'ANNOUNCEMENTS' || channel.kind === 'CLUB_NEWS') {
@@ -1150,7 +1151,7 @@ export class ChannelsService {
           : Promise.resolve([] as Array<{ userId: string }>),
       ])
       const posters = new Set([...(admins ?? []), ...(coaches ?? [])].map((row) => row.userId))
-      for (const id of everyone) if (!posters.has(id)) inactiveBefore.add(id)
+      for (const id of everyone) if (!posters.has(id)) { inactiveBefore.add(id); cannotPost.add(id) }
     }
     const before = Array.from(readers)
 
@@ -1161,7 +1162,7 @@ export class ChannelsService {
     // People being brought back supervise again (unless they cannot post);
     // a new suspension does not.
     for (const id of change.plus ?? []) {
-      if ((suspended ?? []).some((row) => row.userId === id)) inactive.delete(id)
+      if (!cannotPost.has(id) && (suspended ?? []).some((row) => row.userId === id)) inactive.delete(id)
     }
     if (change.suspend) inactive.add(change.suspend)
     const code = change.without || change.suspend ? 'GROUP_REMOVE_BREAKS_SAFEGUARD' : undefined
