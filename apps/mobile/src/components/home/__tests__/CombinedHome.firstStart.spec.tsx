@@ -82,10 +82,21 @@ describe('CombinedHome on a fresh team', () => {
   it('counts a new player who is not listed in the squad yet', async () => {
     mockApi.mockImplementation(async (path: string) =>
       path.includes('/roster-ops')
-        ? { squadCount: 2, squad: [{ userId: 'me' }], operations: { newPlayers: [] } }
+        ? { squadCount: 2, squad: [{ userId: 'me', role: 'PLAYER' }], operations: { newPlayers: [] } }
         : [],
     )
     const screen = render(<CombinedHome clubId="c" teamId="t" hats={['PLAYER', 'COACH']} />)
+    await waitFor(() => expect(screen.getByText('Nothing planned yet')).toBeTruthy())
+    expect(screen.queryByTestId('coach-first-start')).toBeNull()
+  })
+
+  it('does not subtract a coach who does not play', async () => {
+    mockApi.mockImplementation(async (path: string) =>
+      path.includes('/roster-ops')
+        ? { squadCount: 1, squad: [{ userId: 'me', role: 'HEAD_COACH' }, { userId: 'p1', role: 'PLAYER' }] }
+        : [],
+    )
+    const screen = render(<CombinedHome clubId="c" teamId="t" hats={['COACH']} />)
     await waitFor(() => expect(screen.getByText('Nothing planned yet')).toBeTruthy())
     expect(screen.queryByTestId('coach-first-start')).toBeNull()
   })

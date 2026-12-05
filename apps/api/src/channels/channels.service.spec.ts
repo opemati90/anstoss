@@ -214,9 +214,12 @@ describe('ChannelsService CUSTOM access control', () => {
         { userId: 'coach-team-b', role: 'ASSISTANT_COACH' },
         { userId: 'player-1', role: 'PLAYER' },
       ],
+      // Coaches are club members too; a club chat needs club membership.
       memberships: [
         { userId: 'admin-1', role: 'ADMIN' },
         { userId: 'player-1', role: 'PLAYER' },
+        { userId: 'coach-team-a', role: 'PLAYER' },
+        { userId: 'coach-team-b', role: 'PLAYER' },
       ],
     })
     await expect(service.listChannelReaderIds('team-1', 'ch-staff')).resolves.toEqual(

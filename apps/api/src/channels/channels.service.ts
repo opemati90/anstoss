@@ -304,7 +304,8 @@ export class ChannelsService {
     const [membership, teamAccess] = await Promise.all([
       this.prisma.membership.findFirst({ where: { userId, clubId }, select: { role: true } }),
       this.prisma.teamAccess.findMany({
-        where: { userId, clubId, ...activeTeamAccessWhere() },
+        // Trial access does not open a team's announcements.
+        where: { userId, clubId, phase: { not: 'TRIAL' }, ...activeTeamAccessWhere() },
         select: { teamId: true },
       }),
     ])
@@ -1119,6 +1120,8 @@ export class ChannelsService {
       select: { userId: true },
     })
     const inactive = new Set((suspended ?? []).map((row) => row.userId))
+    // People being brought back supervise again; a new suspension does not.
+    for (const id of change.plus ?? []) inactive.delete(id)
     if (change.suspend) inactive.add(change.suspend)
     await this.assertGroupSafeguarding(clubId, channel.teamId, Array.from(readers),
       change.without || change.suspend ? 'GROUP_REMOVE_BREAKS_SAFEGUARD' : undefined, tx, inactive)
@@ -1649,8 +1652,13 @@ export class ChannelsService {
         await this.assertPresetSafeguarding(clubId, result.channel, tx, { without: targetUserId })
       }
       // Restore removes only restrictions, never base membership requirements.
+      const current = await tx.channelMember.findUnique({
+        where: { channelId_userId: { channelId, userId: targetUserId } },
+        select: { removed: true },
+      })
+      // A suspension never lifts a removal another admin made meanwhile.
       const data = {
-        removed: action === 'remove',
+        removed: action === 'remove' || (action === 'suspend' && Boolean(current?.removed)),
         postingSuspended: action === 'suspend',
         adminLocked: action !== 'restore',
       }
@@ -2427,16 +2435,12 @@ export class ChannelsService {
           where: { clubId: channel.clubId },
           select: { userId: true, role: true },
         })
-    // Transfer-market trialists (trial access, no club membership) only see
-    // their trial sessions, never team chats: keep them out of the readers.
-    const members = new Set(clubMemberships.map((m) => m.userId))
+    // Trial access (a Wechsel or member trial) does not open a team's chats
+    // for push previews; a club chat needs club membership.
     const fullAccess = new Set(teamMembers.filter((m) => m.phase !== 'TRIAL').map((m) => m.userId))
-    const userIds = Array.from(
-      new Set([
-        ...teamMembers.filter((m) => fullAccess.has(m.userId) || members.has(m.userId)).map((m) => m.userId),
-        ...clubMemberships.map((m) => m.userId),
-      ]),
-    )
+    const userIds = channel.teamId
+      ? Array.from(fullAccess)
+      : Array.from(new Set(clubMemberships.map((m) => m.userId)))
     if (userIds.length === 0) return []
 
     if (visibility === 'MEMBERS') {
