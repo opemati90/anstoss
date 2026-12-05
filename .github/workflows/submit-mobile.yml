@@ -37,6 +37,26 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Export Android build artifact
+        if: ${{ inputs.android_build_id != '' }}
+        working-directory: apps/mobile
+        env:
+          ANDROID_ID: ${{ inputs.android_build_id }}
+        run: |
+          set -euo pipefail
+          eas build:view "$ANDROID_ID" --json > /tmp/android-build.json
+          node -e 'const b=require("/tmp/android-build.json"); const u=b.artifacts?.buildUrl; if(!u) process.exit(1); console.log(u)' > /tmp/android-build-url
+          curl --fail --location "$(cat /tmp/android-build-url)" --output /tmp/anstoss-android.aab
+
+      - name: Upload Android build artifact
+        if: ${{ inputs.android_build_id != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: anstoss-android-${{ inputs.android_build_id }}
+          path: /tmp/anstoss-android.aab
+          if-no-files-found: error
+          retention-days: 1
+
       - name: Wait for builds and submit
         working-directory: apps/mobile
         env:
