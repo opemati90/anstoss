@@ -125,8 +125,13 @@ export class ActingService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  /** Sessions already handled, by id, kept while they are inside the overlap. */
+  private readonly handled = new Map<string, number>()
+
   private async sweepWindow(now: Date): Promise<number> {
-    const since = this.sweptUntil
+    // Look back five extra minutes: an end written just before a sweep can
+    // become visible only after it. Handled sessions are not repeated.
+    const since = new Date(this.sweptUntil.getTime() - 5 * 60_000)
     const rows = await this.prisma.actingSession.findMany({
       where: {
         OR: [
@@ -134,9 +139,10 @@ export class ActingService implements OnModuleInit, OnModuleDestroy {
           { endedAt: null, expiresAt: { gt: since, lte: now } },
         ],
       },
-      select: { actorUserId: true },
+      select: { id: true, actorUserId: true },
     })
-    const actors = Array.from(new Set((rows ?? []).map((row) => row.actorUserId)))
+    const fresh = (rows ?? []).filter((row) => !this.handled.has(row.id))
+    const actors = Array.from(new Set(fresh.map((row) => row.actorUserId)))
     const running = actors.length
       ? new Set(((await this.prisma.actingSession.findMany({
           where: { actorUserId: { in: actors }, endedAt: null, expiresAt: { gt: now } },
@@ -145,10 +151,15 @@ export class ActingService implements OnModuleInit, OnModuleDestroy {
       : new Set<string>()
     const due = actors.filter((id) => !running.has(id))
     for (const userId of due) {
-      // emitAsync waits for the gateway's disconnect and rejects if it fails.
+      // The chat handler surfaces failures (so this rejects and the session is
+      // retried); the other live channels (events, live ticker) are closed too.
       await this.events?.emitAsync('acting.session.finished', { userId })
+      await this.events?.emitAsync('realtime.access.changed', { userId })
     }
+    for (const row of fresh) this.handled.set(row.id, now.getTime())
     if (now > this.sweptUntil) this.sweptUntil = now
+    const keepAfter = now.getTime() - 10 * 60_000
+    for (const [id, at] of this.handled) if (at < keepAfter) this.handled.delete(id)
     return due.length
   }
 

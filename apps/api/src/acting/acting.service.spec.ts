@@ -257,10 +257,11 @@ describe('ActingService', () => {
   it('closes live chat for finished sessions, retries failures, and skips people with a new session', async () => {
     const { service, prisma, events } = build({})
     const findMany = jest.fn()
-      .mockResolvedValueOnce([{ actorUserId: 'a' }, { actorUserId: 'b' }]) // finished
+      .mockResolvedValueOnce([{ id: 's1', actorUserId: 'a' }, { id: 's2', actorUserId: 'b' }]) // finished
       .mockResolvedValueOnce([{ actorUserId: 'b' }]) // b runs a newer session
-      .mockResolvedValueOnce([{ actorUserId: 'a' }]) // retry window
+      .mockResolvedValueOnce([{ id: 's1', actorUserId: 'a' }]) // retry window
       .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ id: 's1', actorUserId: 'a' }]) // overlap: already handled
     ;(prisma.actingSession as unknown as { findMany: jest.Mock }).findMany = findMany
     ;(events as unknown as { emitAsync: jest.Mock }).emitAsync = jest.fn()
       .mockRejectedValueOnce(new Error('redis timeout'))
@@ -269,8 +270,12 @@ describe('ActingService', () => {
     // The window did not move: the next sweep retries a.
     expect(await service.sweepFinishedSessions()).toBe(1)
     const calls = (events as unknown as { emitAsync: jest.Mock }).emitAsync.mock.calls
-    expect(calls.map((c) => c[0])).toEqual(['acting.session.finished', 'acting.session.finished'])
-    expect(calls.map((c) => c[1].userId)).toEqual(['a', 'a'])
+    expect(calls.map((c) => c[0])).toEqual([
+      'acting.session.finished', 'acting.session.finished', 'realtime.access.changed',
+    ])
+    expect(calls.map((c) => c[1].userId)).toEqual(['a', 'a', 'a'])
+    // Seen again inside the overlap window: not repeated.
+    expect(await service.sweepFinishedSessions()).toBe(0)
   })
 
   it('throws a named error when nothing is running', async () => {
