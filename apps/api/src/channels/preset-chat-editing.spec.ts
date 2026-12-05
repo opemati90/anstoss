@@ -96,6 +96,15 @@ describe('Editable preset chats', () => {
     expect(prisma.rows('channel').filter((row) => row.slug === 'coaches')).toHaveLength(1)
   })
 
+  it('leaves transfer-market trialists out of a team chat’s readers', async () => {
+    const { service, prisma } = setup('MEMBERS', 'TEAM')
+    prisma.rows('user').push({ id: 'trialist', name: 'trialist', dateOfBirth: new Date('1995-01-01'), deletedAt: null })
+    prisma.rows('teamAccess').push({ id: 'trialist', userId: 'trialist', teamId: 'team', clubId: 'club', role: 'PLAYER', phase: 'TRIAL', status: 'ACTIVE', loanEndDate: null })
+    const readers = await service.listReadersForChannel('chat')
+    expect(readers).toContain('player')
+    expect(readers).not.toContain('trialist')
+  })
+
   it('never lets a coach remove the club owner', async () => {
     const { service } = setup('MEMBERS', 'TEAM')
     await expect(service.removeChannelMember('coach', 'club', 'chat', 'owner')).rejects.toThrow(ForbiddenException)

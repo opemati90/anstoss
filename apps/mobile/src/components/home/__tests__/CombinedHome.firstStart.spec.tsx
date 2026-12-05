@@ -36,8 +36,9 @@ function respond(others: number, includeMe = true) {
     ...Array.from({ length: others }, (_, i) => ({ userId: `p${i}`, role: 'PLAYER' })),
     { userId: 'coach-2', role: 'HEAD_COACH' },
   ]
+  const players = squad.filter((m) => m.role === 'PLAYER').length
   mockApi.mockImplementation(async (path: string) =>
-    path.includes('/roster-ops') ? { squadCount: squad.length, squad } : [],
+    path.includes('/roster-ops') ? { squadCount: players, squad } : [],
   )
 }
 
@@ -73,6 +74,17 @@ describe('CombinedHome on a fresh team', () => {
 
   it('does not treat a team with one other player as empty', async () => {
     respond(1, false)
+    const screen = render(<CombinedHome clubId="c" teamId="t" hats={['PLAYER', 'COACH']} />)
+    await waitFor(() => expect(screen.getByText('Nothing planned yet')).toBeTruthy())
+    expect(screen.queryByTestId('coach-first-start')).toBeNull()
+  })
+
+  it('counts a new player who is not listed in the squad yet', async () => {
+    mockApi.mockImplementation(async (path: string) =>
+      path.includes('/roster-ops')
+        ? { squadCount: 2, squad: [{ userId: 'me' }], operations: { newPlayers: [] } }
+        : [],
+    )
     const screen = render(<CombinedHome clubId="c" teamId="t" hats={['PLAYER', 'COACH']} />)
     await waitFor(() => expect(screen.getByText('Nothing planned yet')).toBeTruthy())
     expect(screen.queryByTestId('coach-first-start')).toBeNull()

@@ -78,7 +78,11 @@ export function CombinedHome({ clubId, teamId, hats, onRefreshStateChange }: Com
         () => null,
       ),
       runsTeam
-        ? api<{ squadCount?: number; squad?: Array<{ userId: string; role: string }> }>(
+        ? api<{
+            squadCount?: number
+            squad?: Array<{ userId: string }>
+            operations?: { newPlayers?: Array<{ userId: string }> }
+          }>(
             `/clubs/${clubId}/teams/${teamId}/roster-ops`,
           ).catch(() => null)
         : Promise.resolve(null),
@@ -87,11 +91,12 @@ export function CombinedHome({ clubId, teamId, hats, onRefreshStateChange }: Com
         : Promise.resolve(null),
     ])
     if (mine !== seq.current) return
-    if (ops && Array.isArray(ops.squad)) {
-      // Counted on this team, not from your roles elsewhere in the club.
-      setOtherPlayers(ops.squad.filter((m) => m.role === 'PLAYER' && m.userId !== user?.id).length)
-    } else if (ops && typeof ops.squadCount === 'number') {
-      setOtherPlayers(ops.squadCount)
+    if (ops && typeof ops.squadCount === 'number') {
+      // The team's own player count, minus you if you are one of them (not
+      // your player role elsewhere in the club).
+      const listed = [...(ops.squad ?? []), ...(ops.operations?.newPlayers ?? [])]
+      const meCounted = Boolean(user?.id) && listed.some((m) => m.userId === user?.id)
+      setOtherPlayers(Math.max(0, ops.squadCount - (meCounted ? 1 : 0)))
     }
     if (Array.isArray(past) && past.length > 0) setHadEvents(true)
     if (list === null) setError(true)

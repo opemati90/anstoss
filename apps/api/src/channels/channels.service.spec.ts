@@ -186,7 +186,7 @@ describe('ChannelsService CUSTOM access control', () => {
         status: 'ACTIVE',
         OR: [{ loanEndDate: null }, { loanEndDate: { gt: expect.any(Date) } }],
       },
-      select: { userId: true, role: true, clubId: true },
+      select: { userId: true, role: true, clubId: true, phase: true },
     })
   })
 

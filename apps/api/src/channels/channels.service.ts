@@ -1095,6 +1095,23 @@ export class ChannelsService {
     change: { plus?: string[]; without?: string; suspend?: string },
   ): Promise<void> {
     const readers = new Set(await this.readersFor(channel))
+    if (channel.teamId) {
+      // Club managers open every team's chats without being on the roster;
+      // they are part of the audience the rule must see.
+      const roles = channel.visibility === 'ADMINS_ONLY' ? ['OWNER', 'ADMIN'] : ['OWNER', 'ADMIN', 'COACH']
+      const [managers, removedRows] = await Promise.all([
+        tx.membership.findMany({
+          where: { clubId, role: { in: roles as never } },
+          select: { userId: true },
+        }),
+        tx.channelMember.findMany({
+          where: { channelId: channel.id, removed: true },
+          select: { userId: true },
+        }),
+      ])
+      const removed = new Set((removedRows ?? []).map((row) => row.userId))
+      for (const row of managers ?? []) if (!removed.has(row.userId)) readers.add(row.userId)
+    }
     for (const id of change.plus ?? []) readers.add(id)
     if (change.without) readers.delete(change.without)
     const suspended = await tx.channelMember.findMany({
@@ -1371,6 +1388,20 @@ export class ChannelsService {
       (actorRole === 'OWNER' || (actorRole === 'ADMIN' && targetRole !== 'ADMIN'))
   }
 
+  /** Same room locks as lockChannelMembers, for someone acting on themselves. */
+  private async lockForSelf(
+    tx: Prisma.TransactionClient,
+    channelId: string,
+    clubId: string,
+    userId: string,
+  ): Promise<AccessCtx> {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`owner:${clubId}`}))`
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`channel-members:${channelId}`}))`
+    await this.assertChannelOpen(tx, channelId)
+    const membership = await tx.membership.findFirst({ where: { userId, clubId }, select: { role: true } })
+    return { membership, activeTeamAccess: [] }
+  }
+
   /** Serialize safety decisions and membership writes for each room. */
   private async lockChannelMembers(
     tx: Prisma.TransactionClient,
@@ -1511,15 +1542,18 @@ export class ChannelsService {
       clubId = scope.clubId
       teamId = null
     }
-    const existing = await this.prisma.channel.findFirst({
-      where: { clubId, teamId, kind: 'ANNOUNCEMENTS' },
-      select: { id: true, archivedAt: true },
-      orderBy: { createdAt: 'asc' },
-    })
-    if (existing && !existing.archivedAt) return { id: existing.id }
-    if (existing) throw new BadRequestException('The announcements chat was deleted')
-    try {
-      const created = await this.prisma.channel.create({
+    // One announcements chat per team (or club): serialize first posts, since
+    // the unique index does not cover a NULL team.
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`announcements:${clubId}:${teamId ?? 'club'}`}))`
+      const existing = await tx.channel.findFirst({
+        where: { clubId, teamId, kind: 'ANNOUNCEMENTS' },
+        select: { id: true, archivedAt: true },
+        orderBy: { createdAt: 'asc' },
+      })
+      if (existing && !existing.archivedAt) return { id: existing.id }
+      if (existing) throw new BadRequestException('The announcements chat was deleted')
+      return tx.channel.create({
         data: {
           clubId,
           teamId,
@@ -1530,16 +1564,7 @@ export class ChannelsService {
         },
         select: { id: true },
       })
-      return created
-    } catch (error) {
-      if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002') throw error
-      const row = await this.prisma.channel.findFirst({
-        where: { clubId, teamId, slug: 'announcements', archivedAt: null },
-        select: { id: true },
-      })
-      if (!row) throw new BadRequestException('The announcements chat was deleted')
-      return row
-    }
+    })
   }
 
   /** Rename a chat or change its description. Same people as who may delete it. */
@@ -1614,9 +1639,14 @@ export class ChannelsService {
             resulting.map((member) => member.userId), 'GROUP_REMOVE_BREAKS_SAFEGUARD', tx,
             new Set(resulting.filter((member) => member.postingSuspended).map((member) => member.userId)))
         }
-      } else if (action !== 'restore' && !(await this.isMinorOrUnknown(targetUserId, tx))) {
+      } else if (action === 'restore') {
+        // Bringing someone back must leave the chat safe too.
+        await this.assertPresetSafeguarding(clubId, result.channel, tx, { plus: [targetUserId] })
+      } else if (action === 'suspend') {
         await this.assertPresetSafeguarding(clubId, result.channel, tx,
-          action === 'remove' ? { without: targetUserId } : { suspend: targetUserId })
+          { plus: [targetUserId], suspend: targetUserId })
+      } else if (!(await this.isMinorOrUnknown(targetUserId, tx))) {
+        await this.assertPresetSafeguarding(clubId, result.channel, tx, { without: targetUserId })
       }
       // Restore removes only restrictions, never base membership requirements.
       const data = {
@@ -1799,7 +1829,10 @@ export class ChannelsService {
     const self = userId === targetUserId
     if (!self && !result.canRun) throw new ForbiddenException('Only managers can remove members')
     await this.prisma.$transaction(async (tx) => {
-      const actor = await this.lockChannelMembers(tx, channel.id, clubId, userId, false)
+      // Leaving needs no manager rights (a suspended member may still leave).
+      const actor: AccessCtx = self
+        ? await this.lockForSelf(tx, channel.id, clubId, userId)
+        : await this.lockChannelMembers(tx, channel.id, clubId, userId, false)
       if (!self && !this.runsChannel(channel, actor)) throw new ForbiddenException('Only managers can remove members')
       // Leaving or removing someone must not leave minors unsupervised.
       if (!(await this.isMinorOrUnknown(targetUserId, tx))) {
@@ -2379,7 +2412,7 @@ export class ChannelsService {
       where: channel.teamId
         ? { teamId: channel.teamId, ...activeTeamAccessWhere() }
         : { clubId: channel.clubId, ...activeTeamAccessWhere() },
-      select: { userId: true, role: true, clubId: true },
+      select: { userId: true, role: true, clubId: true, phase: true },
     })
 
     const clubMemberships = channel.teamId
@@ -2394,9 +2427,13 @@ export class ChannelsService {
           where: { clubId: channel.clubId },
           select: { userId: true, role: true },
         })
+    // Transfer-market trialists (trial access, no club membership) only see
+    // their trial sessions, never team chats: keep them out of the readers.
+    const members = new Set(clubMemberships.map((m) => m.userId))
+    const fullAccess = new Set(teamMembers.filter((m) => m.phase !== 'TRIAL').map((m) => m.userId))
     const userIds = Array.from(
       new Set([
-        ...teamMembers.map((member) => member.userId),
+        ...teamMembers.filter((m) => fullAccess.has(m.userId) || members.has(m.userId)).map((m) => m.userId),
         ...clubMemberships.map((m) => m.userId),
       ]),
     )
