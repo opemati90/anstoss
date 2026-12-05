@@ -103,6 +103,12 @@ export class LiveGateway implements OnGatewayConnection, OnGatewayInit {
     for (const socket of sockets) socket.disconnect(true)
   }
 
+  /** Stand-in sweep: same disconnect, with failures surfaced so it retries. */
+  @OnEvent('acting.session.finished', { suppressErrors: false })
+  async onActingSessionFinished(payload: { userId: string }) {
+    await this.onRealtimeAccessChanged(payload)
+  }
+
   @OnEvent('auth.apple.revoked', { suppressErrors: false })
   async onAppleRevoked(payload: { identityId: string }) {
     if (this.server) await disconnectRevokedAppleSessions(this.prisma, this.server, payload.identityId)

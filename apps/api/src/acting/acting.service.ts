@@ -151,10 +151,9 @@ export class ActingService implements OnModuleInit, OnModuleDestroy {
       : new Set<string>()
     const due = actors.filter((id) => !running.has(id))
     for (const userId of due) {
-      // The chat handler surfaces failures (so this rejects and the session is
-      // retried); the other live channels (events, live ticker) are closed too.
+      // Chat, events and live-ticker gateways all surface failures here, so a
+      // failed disconnect rejects and the session is retried next sweep.
       await this.events?.emitAsync('acting.session.finished', { userId })
-      await this.events?.emitAsync('realtime.access.changed', { userId })
     }
     for (const row of fresh) this.handled.set(row.id, now.getTime())
     if (now > this.sweptUntil) this.sweptUntil = now

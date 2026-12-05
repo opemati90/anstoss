@@ -270,10 +270,8 @@ describe('ActingService', () => {
     // The window did not move: the next sweep retries a.
     expect(await service.sweepFinishedSessions()).toBe(1)
     const calls = (events as unknown as { emitAsync: jest.Mock }).emitAsync.mock.calls
-    expect(calls.map((c) => c[0])).toEqual([
-      'acting.session.finished', 'acting.session.finished', 'realtime.access.changed',
-    ])
-    expect(calls.map((c) => c[1].userId)).toEqual(['a', 'a', 'a'])
+    expect(calls.map((c) => c[0])).toEqual(['acting.session.finished', 'acting.session.finished'])
+    expect(calls.map((c) => c[1].userId)).toEqual(['a', 'a'])
     // Seen again inside the overlap window: not repeated.
     expect(await service.sweepFinishedSessions()).toBe(0)
   })
