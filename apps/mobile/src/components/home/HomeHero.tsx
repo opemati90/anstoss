@@ -1,7 +1,6 @@
 import { memo, useCallback, useState, type ReactNode } from 'react'
 import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native'
 import { useTranslation } from 'react-i18next'
-import Animated, { FadeIn, LinearTransition } from 'react-native-reanimated'
 import Svg, { Circle, Path } from 'react-native-svg'
 import { Icon, PressableScale, Text } from '../ui'
 import { useClubColors } from '../../context/ClubThemeContext'
@@ -220,9 +219,8 @@ export const HeroRsvp = memo(function HeroRsvp({
           const active = value === option.status
           const label = t(option.labelKey)
           return (
-            <Animated.View
+            <View
               key={option.status}
-              layout={LinearTransition.duration(200)}
               style={active ? styles.optionWrapActive : styles.optionWrap}
             >
               <Pressable
@@ -241,7 +239,7 @@ export const HeroRsvp = memo(function HeroRsvp({
               >
                 <Icon name={option.icon} size={24} color={active ? hero.onThumb : hero.fg} />
                 {active ? (
-                  <Animated.View entering={FadeIn.duration(180)} style={styles.optionLabel}>
+                  <View style={styles.optionLabel}>
                     <Text
                       variant="subheadline"
                       weight="bold"
@@ -252,10 +250,10 @@ export const HeroRsvp = memo(function HeroRsvp({
                     >
                       {label}
                     </Text>
-                  </Animated.View>
+                  </View>
                 ) : null}
               </Pressable>
-            </Animated.View>
+            </View>
           )
         })}
       </View>

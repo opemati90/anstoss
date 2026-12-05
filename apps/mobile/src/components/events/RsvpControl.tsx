@@ -1,7 +1,6 @@
 import { memo, useCallback, useState } from 'react'
 import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native'
 import { useTranslation } from 'react-i18next'
-import Animated, { FadeIn, LinearTransition } from 'react-native-reanimated'
 import { Icon, Text } from '../ui'
 import { useClubColors } from '../../context/ClubThemeContext'
 import type { ClubTheme } from '../../theme/club-theme'
@@ -126,9 +125,8 @@ export const RsvpControl = memo(function RsvpControl({
           const label = t(option.labelKey)
           const fg = isActive ? c.onPrimary : compact ? c.textPrimary : c.textSecondary
           return (
-            <Animated.View
+            <View
               key={option.status}
-              layout={LinearTransition.duration(200)}
               style={
                 compact
                   ? undefined
@@ -162,7 +160,7 @@ export const RsvpControl = memo(function RsvpControl({
                 <Icon name={option.icon} size={compact ? COMPACT_ICON : ICON_SIZE} color={fg} />
                 {/* The chosen answer spells itself out; the others stay symbols. */}
                 {isActive ? (
-                  <Animated.View entering={FadeIn.duration(180)} style={styles.labelWrap}>
+                  <View style={styles.labelWrap}>
                     <Text
                       variant={compact ? 'footnote' : 'subheadline'}
                       weight="bold"
@@ -173,10 +171,10 @@ export const RsvpControl = memo(function RsvpControl({
                     >
                       {label}
                     </Text>
-                  </Animated.View>
+                  </View>
                 ) : null}
               </Pressable>
-            </Animated.View>
+            </View>
           )
         })}
       </View>

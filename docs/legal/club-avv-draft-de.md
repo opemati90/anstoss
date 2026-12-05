@@ -4,7 +4,7 @@
 
 ## Parteien und Rangfolge
 
-Verantwortlicher: **[vollständiger Name, Rechtsform, Anschrift des Vereins]**. Auftragsverarbeiter: **Opeyemi Ajimati, Hönower Wiesenweg 57, 12623 Berlin, Deutschland, als natürliche Person und Betreiber von Anstoss** (vom Betreiber am 24.09.2026 als aktuelle Impressumsangabe bestätigt); Vertragskontakt **[E-Mail für AVV-Mitteilungen]**. Wirksam ab **[Datum]**; Hauptvertrag **[Bezeichnung/Version]**. Bei Widersprüchen über die Verarbeitung personenbezogener Vereinsdaten geht diese AVV vor, soweit rechtlich zulässig. Die Vertragsparteien können stattdessen die [EU-Standardvertragsklauseln für Verantwortliche/Auftragsverarbeiter nach Beschluss 2021/915](https://eur-lex.europa.eu/eli/dec_impl/2021/915/oj/eng) unverändert verwenden.
+Verantwortlicher: **[vollständiger Name, Rechtsform, Anschrift des Vereins]**. Auftragsverarbeiter: **Opeyemi Ajimati, Hönower Wiesenweg 57, 10318 Berlin, Deutschland, als natürliche Person und Betreiber von Anstoss** (vom Betreiber am 24.09.2026 als aktuelle Impressumsangabe bestätigt); Vertragskontakt **[E-Mail für AVV-Mitteilungen]**. Wirksam ab **[Datum]**; Hauptvertrag **[Bezeichnung/Version]**. Bei Widersprüchen über die Verarbeitung personenbezogener Vereinsdaten geht diese AVV vor, soweit rechtlich zulässig. Die Vertragsparteien können stattdessen die [EU-Standardvertragsklauseln für Verantwortliche/Auftragsverarbeiter nach Beschluss 2021/915](https://eur-lex.europa.eu/eli/dec_impl/2021/915/oj/eng) unverändert verwenden.
 
 ## Gegenstand und Weisungen (Art. 28 Abs. 3 DSGVO)
 
