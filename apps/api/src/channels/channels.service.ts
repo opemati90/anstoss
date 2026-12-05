@@ -1391,9 +1391,14 @@ export class ChannelsService {
     if (runs) {
       // Who could be added: the team for a team chat, the club for a club chat.
       const inList = new Set(members.map((m) => m.userId))
-      const pool = channel.teamId
+      let pool = channel.teamId
         ? await this.teamRoster(channel.teamId, channel.clubId)
         : await this.clubRoster(channel.clubId)
+      if (channel.teamId) {
+        // Offer only people who can actually be added (not transfer-market trialists).
+        const readable = await this.teamReadableIds(channel.clubId, channel.teamId, pool.map((p) => p.userId))
+        pool = pool.filter((p) => readable.has(p.userId))
+      }
       for (const candidate of pool) {
         if (inList.has(candidate.userId)) continue
         members.push({
