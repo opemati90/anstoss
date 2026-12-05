@@ -87,11 +87,16 @@ export class ActingService implements OnModuleInit, OnModuleDestroy {
   }
 
   private sweepTimer: NodeJS.Timeout | null = null
-  private readonly swept = new Set<string>()
+  /** Sessions finishing after this moment still need their chat closed. */
+  private sweptUntil = new Date(Date.now() - 60 * 60_000)
 
   onModuleInit() {
     if (!this.events || process.env.NODE_ENV === 'test') return
-    this.sweepTimer = setInterval(() => void this.sweepFinishedSessions(), 60_000)
+    this.sweepTimer = setInterval(() => {
+      this.sweepFinishedSessions().catch((error) => {
+        this.sweepLogger.warn(`Stand-in sweep failed, retrying next minute: ${String(error)}`)
+      })
+    }, 60_000)
     this.sweepTimer.unref?.()
   }
 
@@ -99,27 +104,39 @@ export class ActingService implements OnModuleInit, OnModuleDestroy {
     if (this.sweepTimer) clearInterval(this.sweepTimer)
   }
 
-  /** Sessions that ended or expired in the last hour: close their live chat once. */
+  private readonly sweepLogger = new Logger('ActingSessionSweep')
+
+  /**
+   * Close live chat for sessions that ended or expired since the last
+   * successful sweep. The window only moves on once every disconnect went
+   * through, so a failure is retried. People who already run a newer
+   * session were disconnected when they switched and are left alone.
+   */
   async sweepFinishedSessions(now = new Date()): Promise<number> {
-    const since = new Date(now.getTime() - 60 * 60_000)
+    const since = this.sweptUntil
     const rows = await this.prisma.actingSession.findMany({
       where: {
         OR: [
-          { endedAt: { gte: since, lte: now } },
-          { endedAt: null, expiresAt: { gte: since, lte: now } },
+          { endedAt: { gt: since, lte: now } },
+          { endedAt: null, expiresAt: { gt: since, lte: now } },
         ],
       },
-      select: { id: true, actorUserId: true },
+      select: { actorUserId: true },
     })
-    let dropped = 0
-    for (const row of rows ?? []) {
-      if (this.swept.has(row.id)) continue
-      this.swept.add(row.id)
-      this.dropLiveAccess(row.actorUserId)
-      dropped += 1
+    const actors = Array.from(new Set((rows ?? []).map((row) => row.actorUserId)))
+    const running = actors.length
+      ? new Set(((await this.prisma.actingSession.findMany({
+          where: { actorUserId: { in: actors }, endedAt: null, expiresAt: { gt: now } },
+          select: { actorUserId: true },
+        })) ?? []).map((row) => row.actorUserId))
+      : new Set<string>()
+    const due = actors.filter((id) => !running.has(id))
+    for (const userId of due) {
+      // emitAsync waits for the gateway's disconnect and rejects if it fails.
+      await this.events?.emitAsync('realtime.access.changed', { userId })
     }
-    if (this.swept.size > 5_000) this.swept.clear()
-    return dropped
+    this.sweptUntil = now
+    return due.length
   }
 
   /**

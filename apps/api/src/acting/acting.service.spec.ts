@@ -254,16 +254,22 @@ describe('ActingService', () => {
     expect(events.emit).toHaveBeenCalledWith('realtime.access.changed', { userId: 'actor' })
   })
 
-  it('closes live chat once for sessions that ended or expired', async () => {
+  it('closes live chat for finished sessions, retries failures, and skips people with a new session', async () => {
     const { service, prisma, events } = build({})
-    ;(prisma.actingSession as unknown as { findMany: jest.Mock }).findMany = jest.fn().mockResolvedValue([
-      { id: 's-ended', actorUserId: 'a' },
-      { id: 's-expired', actorUserId: 'b' },
-    ])
-    expect(await service.sweepFinishedSessions()).toBe(2)
-    expect(events.emit).toHaveBeenCalledWith('realtime.access.changed', { userId: 'a' })
-    expect(events.emit).toHaveBeenCalledWith('realtime.access.changed', { userId: 'b' })
-    expect(await service.sweepFinishedSessions()).toBe(0)
+    const findMany = jest.fn()
+      .mockResolvedValueOnce([{ actorUserId: 'a' }, { actorUserId: 'b' }]) // finished
+      .mockResolvedValueOnce([{ actorUserId: 'b' }]) // b runs a newer session
+      .mockResolvedValueOnce([{ actorUserId: 'a' }]) // retry window
+      .mockResolvedValueOnce([])
+    ;(prisma.actingSession as unknown as { findMany: jest.Mock }).findMany = findMany
+    ;(events as unknown as { emitAsync: jest.Mock }).emitAsync = jest.fn()
+      .mockRejectedValueOnce(new Error('redis timeout'))
+      .mockResolvedValue([])
+    await expect(service.sweepFinishedSessions()).rejects.toThrow('redis timeout')
+    // The window did not move: the next sweep retries a.
+    expect(await service.sweepFinishedSessions()).toBe(1)
+    const emitted = (events as unknown as { emitAsync: jest.Mock }).emitAsync.mock.calls.map((c) => c[1].userId)
+    expect(emitted).toEqual(['a', 'a'])
   })
 
   it('throws a named error when nothing is running', async () => {
