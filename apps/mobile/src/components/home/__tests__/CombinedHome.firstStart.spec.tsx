@@ -1,0 +1,75 @@
+import React from 'react'
+import { render, waitFor } from '@testing-library/react-native'
+
+jest.mock('react-i18next', () => ({
+  useTranslation: () => ({ t: (key: string, opts?: { defaultValue?: string }) => opts?.defaultValue ?? key }),
+  initReactI18next: { type: '3rdParty', init: () => undefined },
+}))
+const mockApi = jest.fn()
+jest.mock('../../../api/client', () => ({
+  api: (...args: unknown[]) => mockApi(...args),
+  ApiError: class extends Error {},
+}))
+jest.mock('expo-router', () => ({
+  router: { push: jest.fn() },
+  useFocusEffect: (cb: () => void) => {
+    const { useEffect } = jest.requireActual('react')
+    useEffect(cb, [cb])
+  },
+}))
+let mockInbox = { joinRequests: { count: 0 }, overdueDues: { count: 0 } }
+jest.mock('../../admin/useAdminInbox', () => ({
+  useAdminInbox: () => ({ inbox: mockInbox, refresh: jest.fn() }),
+}))
+jest.mock('../../../context/AuthContext', () => ({
+  useAuth: () => ({ activeClub: { club: { name: 'SV Test' } } }),
+}))
+jest.mock('../../../utils/featureFlags', () => ({ isFeatureEnabled: () => false }))
+jest.mock('../useHomeLocale', () => ({ useHomeLocale: () => 'en' }))
+
+import { CombinedHome } from '../CombinedHome'
+
+function respond(squadCount: number) {
+  mockApi.mockImplementation(async (path: string) =>
+    path.includes('/roster-ops') ? { squadCount } : [],
+  )
+}
+
+describe('CombinedHome on a fresh team', () => {
+  beforeEach(() => {
+    mockApi.mockReset()
+    mockInbox = { joinRequests: { count: 0 }, overdueDues: { count: 0 } }
+  })
+
+  it('shows the first steps, invite included, when you are alone on the team', async () => {
+    respond(1)
+    const screen = render(<CombinedHome clubId="c" teamId="t" hats={['PLAYER', 'COACH', 'BOARD']} />)
+    await waitFor(() => expect(screen.getByTestId('coach-first-start')).toBeTruthy())
+    expect(screen.getByText('Invite your team')).toBeTruthy()
+    expect(screen.queryByText('Nothing planned yet')).toBeNull()
+  })
+
+  it('offers to add a training or match once the team is in', async () => {
+    respond(12)
+    const screen = render(<CombinedHome clubId="c" teamId="t" hats={['COACH', 'BOARD']} />)
+    await waitFor(() => expect(screen.getByText('Nothing planned yet')).toBeTruthy())
+    expect(screen.queryByTestId('coach-first-start')).toBeNull()
+    expect(screen.getByText('homeHub.coach.addTrainingOrMatch')).toBeTruthy()
+  })
+
+  it('never lists zero join requests or zero open fees', async () => {
+    respond(12)
+    const screen = render(<CombinedHome clubId="c" teamId="t" hats={['BOARD']} />)
+    await waitFor(() => expect(mockApi).toHaveBeenCalled())
+    expect(screen.queryByText('{{count}} join requests')).toBeNull()
+    expect(screen.queryByText('As board member')).toBeNull()
+  })
+
+  it('lists join requests when there are some', async () => {
+    respond(12)
+    mockInbox = { joinRequests: { count: 2 }, overdueDues: { count: 0 } }
+    const screen = render(<CombinedHome clubId="c" teamId="t" hats={['BOARD']} />)
+    await waitFor(() => expect(screen.getByText('As board member')).toBeTruthy())
+    expect(screen.queryByText('{{count}} fees open')).toBeNull()
+  })
+})

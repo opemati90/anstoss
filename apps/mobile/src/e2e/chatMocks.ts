@@ -225,9 +225,17 @@ export function handleE2EChatRequest(
         memberCount: item.kind === 'CUSTOM' ? members.size : item.kind === 'COACHES' ? 4 : 23,
         muted: item.muted,
         mutedUntil: item.mutedUntil,
-        canManageMembers: item.kind === 'CUSTOM' && isStaff,
+        // Mirrors the API: the people who run a chat manage every kind.
+        canManageMembers: isStaff,
+        canClose: isStaff,
       }
       return ok(detail)
+    }
+    if (method === 'PATCH' && rest === '/details') {
+      const input = (body as { name?: string; description?: string | null } | null) ?? {}
+      if (!isStaff || !input.name?.trim()) return { handled: true, ok: false, status: 403, body: { message: 'Forbidden' } }
+      s.overrides.set(channelId, { ...(s.overrides.get(channelId) ?? {}), title: input.name.trim() })
+      return ok({ id: channelId, name: input.name.trim() })
     }
     if (method === 'PATCH' && rest === '') {
       const muted = Boolean((body as { muted?: boolean } | null)?.muted)
