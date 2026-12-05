@@ -433,12 +433,20 @@ export class ChannelsService {
     const linkedPlayerIds = Array.from(
       new Set((guardianRows ?? []).map((r) => r.playerUserId).filter((id): id is string => !!id)),
     )
+    // As assertReadableAccess: the child must also be a club member (a
+    // child's trial without membership does not open the team to a parent).
+    const childMembers = linkedPlayerIds.length > 0
+      ? new Set(((await this.prisma.membership.findMany({
+          where: { clubId, userId: { in: linkedPlayerIds } },
+          select: { userId: true },
+        })) ?? []).map((row) => row.userId))
+      : new Set<string>()
     const childAccess =
       linkedPlayerIds.length > 0
-        ? await this.prisma.teamAccess.findMany({
+        ? ((await this.prisma.teamAccess.findMany({
             where: { userId: { in: linkedPlayerIds }, clubId, ...activeTeamAccessWhere() },
             select: { userId: true, teamId: true },
-          })
+          })) ?? []).filter((row) => childMembers.has(row.userId))
         : []
     const childOnTeam = new Set((childAccess ?? []).map((r) => `${r.userId}:${r.teamId}`))
     const guardianTeamIds = (guardianRows ?? [])
@@ -843,27 +851,16 @@ export class ChannelsService {
     db: Prisma.TransactionClient = this.prisma,
   ): Promise<void> {
     if (userIds.length === 0) return
-    const [memberships, teamRows, guardianRows] = await Promise.all([
-      db.membership.findMany({
-        where: { clubId, userId: { in: userIds } },
-        select: { userId: true, role: true },
-      }),
-      db.teamAccess.findMany({
-        where: { teamId, userId: { in: userIds }, ...activeTeamAccessWhere() },
-        select: { userId: true },
-      }),
-      db.guardianRelationship.findMany({
-        where: { clubId, teamId, parentUserId: { in: userIds } },
-        select: { parentUserId: true },
-      }),
-    ])
+    const memberships = await db.membership.findMany({
+      where: { clubId, userId: { in: userIds } },
+      select: { userId: true, role: true },
+    })
     const membershipRole = new Map(
       (memberships ?? []).map((m) => [m.userId, m.role as string]),
     )
-    const onTeam = new Set([
-      ...(teamRows ?? []).map((r) => r.userId),
-      ...(guardianRows ?? []).map((r) => r.parentUserId),
-    ])
+    // Only people who can open the team's chats (a transfer-market trial
+    // alone cannot), by the same rule as the team access check.
+    const onTeam = await this.teamReadableIds(clubId, teamId, userIds)
     for (const id of userIds) {
       const role = membershipRole.get(id)
       if (!role) throw new BadRequestException('User is not a member of this club')
@@ -901,7 +898,8 @@ export class ChannelsService {
       }),
       teamId
         ? db.teamAccess.findMany({
-            where: { teamId, userId: { in: ids }, ...activeTeamAccessWhere() },
+            // A trial row never makes someone a supervisor of the team.
+            where: { teamId, userId: { in: ids }, phase: { not: 'TRIAL' }, ...activeTeamAccessWhere() },
             select: { userId: true, role: true },
           })
         : Promise.resolve([] as Array<{ userId: string; role: string }>),
@@ -1161,8 +1159,8 @@ export class ChannelsService {
         select: { freeAgentProfile: { select: { userId: true } } },
       }),
       this.prisma.guardianRelationship.findMany({
-        where: { clubId, teamId, parentUserId: { in: ids } },
-        select: { parentUserId: true, playerUserId: true },
+        where: { clubId, parentUserId: { in: ids } },
+        select: { parentUserId: true, playerUserId: true, teamId: true },
       }),
     ])
     const member = new Map((memberships ?? []).map((row) => [row.userId, row.role as string]))
@@ -1175,16 +1173,30 @@ export class ChannelsService {
     for (const [userId, role] of member) {
       if (['OWNER', 'ADMIN', 'COACH'].includes(role)) out.add(userId)
     }
+    // Guardians, exactly as assertReadableAccess: a link to this team with no
+    // child named, or a linked child with active access here who is a club
+    // member (a child's trial without membership does not open the team).
     const childIds = Array.from(new Set((guardians ?? [])
       .map((row) => row.playerUserId).filter((id): id is string => Boolean(id))))
-    const childrenOn = new Set(childIds.length
-      ? ((await this.prisma.teamAccess.findMany({
-          where: { teamId, userId: { in: childIds }, phase: { not: 'TRIAL' }, ...activeTeamAccessWhere() },
+    let qualifyingChildren = new Set<string>()
+    if (childIds.length) {
+      const [childAccess, childMembers] = await Promise.all([
+        this.prisma.teamAccess.findMany({
+          where: { teamId, userId: { in: childIds }, ...activeTeamAccessWhere() },
           select: { userId: true },
-        })) ?? []).map((row) => row.userId)
-      : [])
+        }),
+        this.prisma.membership.findMany({
+          where: { clubId, userId: { in: childIds } },
+          select: { userId: true },
+        }),
+      ])
+      const members = new Set((childMembers ?? []).map((row) => row.userId))
+      qualifyingChildren = new Set((childAccess ?? []).map((row) => row.userId).filter((id) => members.has(id)))
+    }
     for (const row of guardians ?? []) {
-      if (!row.playerUserId || childrenOn.has(row.playerUserId)) out.add(row.parentUserId)
+      if (row.playerUserId ? qualifyingChildren.has(row.playerUserId) : row.teamId === teamId) {
+        out.add(row.parentUserId)
+      }
     }
     return out
   }
