@@ -59,6 +59,10 @@ export function removeChannelMember(clubId: string, channelId: string, userId: s
   })
 }
 
+export function renameChannel(clubId: string, channelId: string, input: { name: string; description?: string | null }) {
+  return api<ChatChannelDetail>(`/clubs/${clubId}/channels/${channelId}/details`, { method: 'PATCH', body: input })
+}
+
 export function closeChannel(clubId: string, channelId: string) {
   return api<{ archivedAt: string }>(`/clubs/${clubId}/channels/${channelId}/close`, { method: 'POST' })
 }

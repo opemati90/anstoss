@@ -167,7 +167,8 @@ describe('Closing a private group', () => {
     await expect(custom.service.closeChannel('owner', 'another-club', 'chat')).rejects.toThrow(NotFoundException)
     custom.prisma.tables.channelMember = custom.prisma.rows('channelMember').filter((row) => row.userId !== 'owner')
     await expect(custom.service.closeChannel('owner', 'club', 'chat')).rejects.toThrow(ForbiddenException)
-    await expect(setup('TEAM').service.closeChannel('owner', 'club', 'chat')).rejects.toThrow('Only private groups can be closed')
+    // Default chats can be deleted too, by the people who run them.
+    await expect(setup('TEAM').service.closeChannel('owner', 'club', 'chat')).resolves.toHaveProperty('archivedAt')
     expect(custom.prisma.rows('auditLog')).toHaveLength(0)
   })
 

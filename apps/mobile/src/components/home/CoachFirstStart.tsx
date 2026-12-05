@@ -24,7 +24,7 @@ type Step = {
  * that move the team out of WhatsApp. Each open step links to the flow that
  * completes it; done steps are struck through.
  */
-export function CoachFirstStart({ teamId }: { teamId: string }) {
+export function CoachFirstStart({ teamId, hasEvents = false }: { teamId: string; hasEvents?: boolean }) {
   const c = useClubColors()
   const { t } = useTranslation()
   const { activeClub } = useAuth()
@@ -61,7 +61,7 @@ export function CoachFirstStart({ teamId }: { teamId: string }) {
       key: 'event',
       title: t('homeHub.firstStart.event', { defaultValue: 'Create the first event' }),
       detail: t('homeHub.firstStart.eventBody', { defaultValue: 'Training or match' }),
-      done: false,
+      done: hasEvents,
       route: '/create-event',
     },
     ...(isFeatureEnabled('anstoss.officialFixtures') ? [{

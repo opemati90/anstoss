@@ -21,6 +21,7 @@ import {
   matchKindLabel,
 } from './HomeKit'
 import { HomeSkeleton } from './HomeSkeleton'
+import { CoachFirstStart } from './CoachFirstStart'
 import { useHomeLocale } from './useHomeLocale'
 import type { Hat } from './useHeldHats'
 
@@ -55,6 +56,10 @@ export function CombinedHome({ clubId, teamId, hats, onRefreshStateChange }: Com
   const [nudgedCount, setNudgedCount] = useState<number | null>(null)
   const seq = useRef(0)
   const inbox = useAdminInbox(board ? clubId : null)
+  // How many people are on the team; null until known. A coach or board
+  // member alone on a fresh team gets the first steps (invite, first event).
+  const [squadCount, setSquadCount] = useState<number | null>(null)
+  const runsTeam = coaches || board
 
   const load = useCallback(async () => {
     const mine = ++seq.current
@@ -63,10 +68,16 @@ export function CombinedHome({ clubId, teamId, hats, onRefreshStateChange }: Com
       setRefreshing(false)
       return
     }
-    const list = await api<EventFeedItem[]>(
-      `/clubs/${clubId}/events?teamId=${teamId}&scope=upcoming&limit=10`,
-    ).catch(() => null)
+    const [list, ops] = await Promise.all([
+      api<EventFeedItem[]>(`/clubs/${clubId}/events?teamId=${teamId}&scope=upcoming&limit=10`).catch(
+        () => null,
+      ),
+      runsTeam
+        ? api<{ squadCount?: number }>(`/clubs/${clubId}/teams/${teamId}/roster-ops`).catch(() => null)
+        : Promise.resolve(null),
+    ])
     if (mine !== seq.current) return
+    if (ops && typeof ops.squadCount === 'number') setSquadCount(ops.squadCount)
     if (list === null) setError(true)
     else {
       setError(false)
@@ -74,7 +85,7 @@ export function CombinedHome({ clubId, teamId, hats, onRefreshStateChange }: Com
     }
     setLoaded(true)
     setRefreshing(false)
-  }, [clubId, teamId])
+  }, [clubId, runsTeam, teamId])
 
   useFocusEffect(
     useCallback(() => {
@@ -184,9 +195,13 @@ export function CombinedHome({ clubId, teamId, hats, onRefreshStateChange }: Com
   const draft = nextMatch?.lineupDraft ?? null
   const joinCount = inbox.inbox?.joinRequests.count ?? 0
   const duesCount = inbox.inbox?.overdueDues.count ?? 0
+  // Only you on the team so far: show how to get the team in.
+  const firstStart = runsTeam && Boolean(teamId) && squadCount !== null && squadCount <= 1
+  const openEvents = events.some((event) => !event.cancelledAt)
 
   return (
     <View style={styles.root}>
+      {firstStart && teamId ? <CoachFirstStart teamId={teamId} hasEvents={openEvents} /> : null}
       {nextMatch && split ? (
         <CombinedHero
           event={nextMatch}
@@ -197,13 +212,19 @@ export function CombinedHome({ clubId, teamId, hats, onRefreshStateChange }: Com
           onRsvp={(status, absence) => void answer(status, absence)}
         />
       ) : (
-        <EmptyCard
-          icon="calendar"
-          title={t('homeHub.coach.emptyTitle', { defaultValue: 'Nothing planned yet' })}
-          body={t('homeHub.coach.emptyBody', {
-            defaultValue: 'Add a training or a match. Your team sees it straight away and can reply.',
-          })}
-        />
+        firstStart ? null : (
+          <EmptyCard
+            icon="calendar"
+            title={t('homeHub.coach.emptyTitle', { defaultValue: 'Nothing planned yet' })}
+            body={t('homeHub.coach.emptyBody', {
+              defaultValue: 'Add a training or a match. Your team sees it straight away and can reply.',
+            })}
+            actionLabel={
+              coaches ? t('homeHub.coach.addTrainingOrMatch') : undefined
+            }
+            onAction={coaches ? () => router.push('/create-event' as never) : undefined}
+          />
+        )
       )}
 
       {(coaches || captain) && nextMatch ? (
@@ -259,26 +280,31 @@ export function CombinedHome({ clubId, teamId, hats, onRefreshStateChange }: Com
         </HomeSection>
       ) : null}
 
-      {board ? (
+      {/* Only what needs doing: no "0 join requests" rows. */}
+      {board && (joinCount > 0 || duesCount > 0) ? (
         <HomeSection title={t('homeHub.combined.asBoard', { defaultValue: 'As board member' })}>
           <HomeCard>
-            <HomeRow
-              icon="person.2"
-              title={t('homeHub.combined.joinRequests', {
-                defaultValue: '{{count}} join requests',
-                count: joinCount,
-              })}
-              onPress={() => router.push('/notifications' as never)}
-            />
-            <HomeRow
-              icon="creditcard"
-              title={t('homeHub.combined.duesOpen', {
-                defaultValue: '{{count}} fees open',
-                count: duesCount,
-              })}
-              onPress={() => router.push('/admin-billing' as never)}
-              showDivider
-            />
+            {joinCount > 0 ? (
+              <HomeRow
+                icon="person.2"
+                title={t('homeHub.combined.joinRequests', {
+                  defaultValue: '{{count}} join requests',
+                  count: joinCount,
+                })}
+                onPress={() => router.push('/notifications' as never)}
+              />
+            ) : null}
+            {duesCount > 0 ? (
+              <HomeRow
+                icon="creditcard"
+                title={t('homeHub.combined.duesOpen', {
+                  defaultValue: '{{count}} fees open',
+                  count: duesCount,
+                })}
+                onPress={() => router.push('/admin-billing' as never)}
+                showDivider={joinCount > 0}
+              />
+            ) : null}
           </HomeCard>
         </HomeSection>
       ) : null}

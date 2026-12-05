@@ -17,6 +17,7 @@ import type {
   ChatChannelMember,
   MessageType,
   ModerateChannelMemberInput,
+  UpdateChannelDetailsInput,
 } from '@anstoss/shared'
 import { PrismaService } from '../prisma/prisma.service'
 import { TeamsService } from '../teams/teams.service'
@@ -87,18 +88,20 @@ type ChannelSeed = {
   visibility: ChannelVisibility
 }
 
+/**
+ * A new team starts with two chats: the team and its coaches (plus parents for
+ * youth teams). Everything else is up to the club: any chat can be renamed,
+ * deleted, and people added or removed. Existing rows are never re-created or
+ * reset, so a chat a club deleted or reshaped stays that way.
+ */
 const TEAM_CHANNEL_SEEDS: ChannelSeed[] = [
   { slug: 'team', kind: 'TEAM', name: 'Team', visibility: 'MEMBERS' },
-  { slug: 'announcements', kind: 'ANNOUNCEMENTS', name: 'Announcements', visibility: 'MEMBERS' },
   { slug: 'coaches', kind: 'COACHES', name: 'Coaches', visibility: 'COACHES_ONLY' },
   { slug: 'parents', kind: 'PARENTS', name: 'Parents', visibility: 'PARENTS_ONLY' },
 ]
 
-const CLUB_CHANNEL_SEEDS: ChannelSeed[] = [
-  { slug: 'news', kind: 'CLUB_NEWS', name: 'Club news', visibility: 'MEMBERS' },
-  { slug: 'announcements', kind: 'ANNOUNCEMENTS', name: 'Announcements', visibility: 'MEMBERS' },
-  { slug: 'staff', kind: 'COACHES', name: 'Staff room', visibility: 'COACHES_ONLY' },
-]
+/** No club-wide chats by default; clubs create the ones they want. */
+const CLUB_CHANNEL_SEEDS: ChannelSeed[] = []
 
 @Injectable()
 export class ChannelsService {
@@ -181,18 +184,16 @@ export class ChannelsService {
         }
         continue
       }
-      if (row.kind !== seed.kind || row.visibility !== seed.visibility) {
-        await this.prisma.channel.update({
-          where: { id: row.id },
-          data: { kind: seed.kind, visibility: seed.visibility },
-        })
-      }
     }
     this.provisionedTeams.set(teamId, youth)
   }
 
   async ensureClubChannels(clubId: string): Promise<void> {
     if (this.provisionedClubs.has(clubId)) return
+    if (CLUB_CHANNEL_SEEDS.length === 0) {
+      this.provisionedClubs.add(clubId)
+      return
+    }
     // Club channels have teamId = null, which Prisma cannot address in a
     // composite upsert key: resolve by a nullable-safe lookup instead.
     const existing = await this.prisma.channel.findMany({
@@ -202,15 +203,7 @@ export class ChannelsService {
     const bySlug = new Map((existing ?? []).map((row) => [row.slug, row]))
     for (const seed of CLUB_CHANNEL_SEEDS) {
       const row = bySlug.get(seed.slug)
-      if (row) {
-        if (row.kind !== seed.kind || row.visibility !== seed.visibility) {
-          await this.prisma.channel.update({
-            where: { id: row.id },
-            data: { kind: seed.kind, visibility: seed.visibility },
-          })
-        }
-        continue
-      }
+      if (row) continue
       try {
         await this.prisma.channel.create({
           data: {
@@ -287,11 +280,12 @@ export class ChannelsService {
     })
 
     const access = { membership, activeTeamAccess }
+    const granted = await this.grantedSet(userId, channels.map((c) => c.id))
     const visible = channels.filter((channel) =>
-      this.userMayRead(channel.visibility as ChannelVisibility, access),
+      granted.has(channel.id) || this.userMayRead(channel.visibility as ChannelVisibility, access),
     )
     const decorated = await this.decorate(userId, visible as ChannelRow[], (c) =>
-      this.userMayWrite(c, access),
+      this.userMayWrite(c, access, granted.has(c.id)),
     )
     return decorated.map(stripDecoration)
   }
@@ -375,6 +369,10 @@ export class ChannelsService {
     )
 
     const youth = isYouthTeam(ageGroup)
+    const granted = await this.grantedSet(
+      userId,
+      channels.filter((c) => c.kind !== 'CUSTOM').map((c) => c.id),
+    )
     const visible = channels.filter((c) => {
       if (c.kind === 'CUSTOM') {
         // Club-level CUSTOM groups (teamId null) are listed by the inbox, not
@@ -384,13 +382,13 @@ export class ChannelsService {
       if (c.kind === 'PARENTS' && c.teamId && !youth && (c.messages?.length ?? 0) === 0) {
         return false
       }
-      return this.userMayRead(c.visibility as ChannelVisibility, access)
+      return granted.has(c.id) || this.userMayRead(c.visibility as ChannelVisibility, access)
     })
 
     return this.decorate(userId, visible, (c) =>
       c.kind === 'CUSTOM'
         ? customMemberOf.has(c.id)
-        : this.userMayWrite(c, access),
+        : this.userMayWrite(c, access, granted.has(c.id)),
     )
   }
 
@@ -470,11 +468,16 @@ export class ChannelsService {
             : []),
           { teamId: null, kind: { not: 'CUSTOM' as const } },
           { kind: 'CUSTOM' as const, members: { some: { userId } } },
+          { kind: { not: 'CUSTOM' as const }, members: { some: { userId, granted: true, removed: false } } },
         ],
       },
       include: CHANNEL_ROW_INCLUDE,
       orderBy: [{ teamId: 'desc' }, { kind: 'asc' }],
     })) as ChannelRow[]
+    const granted = await this.grantedSet(
+      userId,
+      (channels ?? []).filter((c) => c.kind !== 'CUSTOM').map((c) => c.id),
+    )
 
     const clubAccess: AccessCtx = { membership, activeTeamAccess: teamRows ?? [] }
     const teamAccess = (teamId: string): AccessCtx => ({
@@ -492,23 +495,34 @@ export class ChannelsService {
         writable.set(c.id, true)
         continue
       }
+      const isGranted = granted.has(c.id)
       if (c.teamId) {
         const access = teamAccess(c.teamId)
         if (c.kind === 'PARENTS' && !youthByTeam.get(c.teamId) && (c.messages?.length ?? 0) === 0) {
           continue
         }
-        if (!this.userMayRead(c.visibility as ChannelVisibility, access)) continue
+        if (!isGranted && !(readableTeam(c.teamId) && this.userMayRead(c.visibility as ChannelVisibility, access))) continue
         visible.push(c)
-        writable.set(c.id, this.userMayWrite(c, access))
+        writable.set(c.id, this.userMayWrite(c, access, isGranted))
         continue
       }
       if (c.kind === 'ANNOUNCEMENTS' && (c.messages?.length ?? 0) === 0) continue
-      if (!this.userMayRead(c.visibility as ChannelVisibility, clubAccess)) continue
+      if (!isGranted && !this.userMayRead(c.visibility as ChannelVisibility, clubAccess)) continue
       visible.push(c)
-      writable.set(c.id, this.userMayWrite(c, clubAccess))
+      writable.set(c.id, this.userMayWrite(c, clubAccess, isGranted))
     }
 
     return this.decorate(userId, visible, (c) => writable.get(c.id) ?? false)
+  }
+
+  /** Preset chats the caller was added to by hand (and not removed from). */
+  private async grantedSet(userId: string, channelIds: string[]): Promise<Set<string>> {
+    if (channelIds.length === 0) return new Set()
+    const rows = await this.prisma.channelMember.findMany({
+      where: { userId, channelId: { in: channelIds }, granted: true, removed: false },
+      select: { channelId: true },
+    })
+    return new Set((rows ?? []).map((row) => row.channelId))
   }
 
   private async customMembershipSet(userId: string, channelIds: string[]): Promise<Set<string>> {
@@ -632,6 +646,7 @@ export class ChannelsService {
       new Set(channels.map((c) => c.teamId).filter((id): id is string => !!id)),
     )
     const customIds = channels.filter((c) => c.kind === 'CUSTOM').map((c) => c.id)
+    const presetIds = channels.filter((c) => c.kind !== 'CUSTOM').map((c) => c.id)
     const [memberships, accessRows, guardianRows, memberRows] = await Promise.all([
       this.prisma.membership.findMany({
         where: { userId, clubId: { in: clubIds } },
@@ -649,9 +664,16 @@ export class ChannelsService {
             select: { teamId: true, createdAt: true },
           })
         : Promise.resolve([] as Array<{ teamId: string | null; createdAt: Date }>),
-      customIds.length > 0
+      channels.length > 0
         ? this.prisma.channelMember.findMany({
-            where: { userId, channelId: { in: customIds } },
+            where: {
+              userId,
+              OR: [
+                { channelId: { in: customIds } },
+                // Added to a preset chat by hand: history starts when added.
+                { channelId: { in: presetIds }, granted: true },
+              ],
+            },
             select: { channelId: true, createdAt: true },
           })
         : Promise.resolve([] as Array<{ channelId: string; createdAt: Date }>),
@@ -668,7 +690,7 @@ export class ChannelsService {
     const out = new Map<string, Date>()
     for (const c of channels) {
       const joined =
-        (c.kind === 'CUSTOM' ? memberJoined.get(c.id) : undefined) ??
+        memberJoined.get(c.id) ??
         (c.teamId ? teamJoined.get(c.teamId) : undefined) ??
         clubJoined.get(c.clubId)
       if (joined) out.set(c.id, joined)
@@ -999,14 +1021,15 @@ export class ChannelsService {
       } catch {
         return base
       }
-      const canRead = this.userMayRead(channel.visibility as ChannelVisibility, access)
+      const granted = await this.isGranted(userId, channelId)
+      const canRead = granted || this.userMayRead(channel.visibility as ChannelVisibility, access)
       return {
         ...base,
         access,
         canRead,
         canWrite:
           canRead &&
-          this.userMayWrite(channel, access),
+          this.userMayWrite(channel, access, granted),
         isManager: this.isCoach(access) || this.isAdmin(access),
       }
     }
@@ -1023,16 +1046,25 @@ export class ChannelsService {
     ])
     if (!membership) return base
     const access: AccessCtx = { membership, activeTeamAccess: activeTeamAccess ?? [] }
-    const canRead = this.userMayRead(channel.visibility as ChannelVisibility, access)
+    const granted = await this.isGranted(userId, channelId)
+    const canRead = granted || this.userMayRead(channel.visibility as ChannelVisibility, access)
     return {
       ...base,
       access,
       canRead,
       canWrite:
         canRead &&
-        this.userMayWrite(channel, access),
+        this.userMayWrite(channel, access, granted),
       isManager: this.isAdmin(access),
     }
+  }
+
+  private async isGranted(userId: string, channelId: string): Promise<boolean> {
+    const row = await this.prisma.channelMember.findUnique({
+      where: { channelId_userId: { channelId, userId } },
+      select: { granted: true, removed: true },
+    })
+    return Boolean(row?.granted && !row.removed)
   }
 
   async assertReadableChannel(userId: string, channelId: string): Promise<ChannelAccessResult> {
@@ -1069,9 +1101,10 @@ export class ChannelsService {
     return {
       ...rest,
       memberCount,
-      canManageMembers: !row.archivedAt && row.kind === 'CUSTOM' && result.isManager,
+      // Managers run every chat: rename, delete, add and remove people.
+      canManageMembers: !row.archivedAt && result.isManager,
       canModerateMembers: !row.archivedAt && result.isManager && this.isAdmin(result.access),
-      canClose: !row.archivedAt && row.kind === 'CUSTOM' && result.isManager && this.isAdmin(result.access),
+      canClose: !row.archivedAt && result.isManager,
     }
   }
 
@@ -1186,25 +1219,71 @@ export class ChannelsService {
       return this.withMemberModeration(userId, result, members)
     }
 
-    // Admins need removed members in this list so they can restore access.
-    const readerIds = await this.readersFor(channel, this.isAdmin(result.access))
-    if (readerIds.length === 0) return []
+    // Managers see removed members too, so they can add them back.
+    const readerIds = await this.readersFor(channel, isManager)
+    const removedIds = isManager
+      ? new Set(
+          ((await this.prisma.channelMember.findMany({
+            where: { channelId, removed: true },
+            select: { userId: true },
+          })) ?? []).map((row) => row.userId),
+        )
+      : new Set<string>()
     const [users, roleByUser] = await Promise.all([
-      this.prisma.user.findMany({
-        where: { id: { in: readerIds }, deletedAt: null },
-        select: { id: true, name: true, email: true, avatarUrl: true },
-        orderBy: { name: 'asc' },
-      }),
+      readerIds.length > 0
+        ? this.prisma.user.findMany({
+            where: { id: { in: readerIds }, deletedAt: null },
+            select: { id: true, name: true, email: true, avatarUrl: true },
+            orderBy: { name: 'asc' },
+          })
+        : Promise.resolve([] as Array<{ id: string; name: string | null; email: string | null; avatarUrl: string | null }>),
       this.roleLabels(channel.clubId, channel.teamId, readerIds),
     ])
-    return this.withMemberModeration(userId, result, users.map((u) => ({
+    const members: ChatChannelMember[] = users.map((u) => ({
       userId: u.id,
       name: u.name ?? 'Unknown',
       email: isManager ? u.email ?? null : null,
       avatarUrl: u.avatarUrl ?? null,
       role: roleByUser.get(u.id) ?? 'PLAYER',
-      isMember: true,
-    })))
+      isMember: !removedIds.has(u.id),
+    }))
+    if (isManager) {
+      // Who could be added: the team for a team chat, the club for a club chat.
+      const inList = new Set(members.map((m) => m.userId))
+      const pool = channel.teamId
+        ? await this.teamRoster(channel.teamId, channel.clubId)
+        : await this.clubRoster(channel.clubId)
+      for (const candidate of pool) {
+        if (inList.has(candidate.userId)) continue
+        members.push({
+          userId: candidate.userId,
+          name: candidate.name,
+          email: candidate.email,
+          avatarUrl: candidate.avatarUrl,
+          role: candidate.role,
+          isMember: false,
+        })
+      }
+    }
+    return this.withMemberModeration(userId, result, members)
+  }
+
+  private async clubRoster(clubId: string): Promise<
+    Array<{ userId: string; name: string; email: string | null; avatarUrl: string | null; role: string }>
+  > {
+    const rows = await this.prisma.membership.findMany({
+      where: { clubId, user: { deletedAt: null } },
+      select: { userId: true, role: true, user: { select: { name: true, email: true, avatarUrl: true } } },
+      orderBy: { createdAt: 'asc' },
+      take: 500,
+    })
+    return (rows ?? []).map((row) => ({
+      userId: row.userId,
+      name: row.user?.name ?? 'Unknown',
+      email: row.user?.email ?? null,
+      avatarUrl: row.user?.avatarUrl ?? null,
+      role: row.role as string,
+    }))
   }
 
   private async withMemberModeration(
@@ -1227,7 +1306,8 @@ export class ChannelsService {
     const roles = new Map((memberships ?? []).map((row) => [row.userId, row.role]))
     const actorRole = result.access.membership?.role
     const canModerate = result.isManager && this.isAdmin(result.access)
-    return members.filter((member) => canModerate || !byUser.get(member.userId)?.removed).map((member) => {
+    const presetManager = result.isManager && result.channel.kind !== 'CUSTOM'
+    return members.filter((member) => canModerate || presetManager || !byUser.get(member.userId)?.removed).map((member) => {
       const restriction = byUser.get(member.userId)
       return {
         ...member,
@@ -1297,7 +1377,7 @@ export class ChannelsService {
         if (actor) {
           const member = await tx.channelMember.findUnique({
             where: { channelId_userId: { channelId, userId: actor.userId } },
-            select: { removed: true, postingSuspended: true },
+            select: { removed: true, postingSuspended: true, granted: true },
           })
           if ((channel.kind === 'CUSTOM' && !member) || member?.removed ||
             (member?.postingSuspended && !actor.allowSuspended)) {
@@ -1319,9 +1399,10 @@ export class ChannelsService {
           const access = { membership, activeTeamAccess }
           const manager = channel.kind === 'CUSTOM' ? this.isTeamStaff(access)
             : channel.teamId ? this.isCoach(access) || this.isAdmin(access) : this.isAdmin(access)
-          if (!membership || !this.userMayRead(channel.visibility as ChannelVisibility, access) ||
+          const granted = channel.kind !== 'CUSTOM' && Boolean(member?.granted)
+          if (!membership || !(granted || this.userMayRead(channel.visibility as ChannelVisibility, access)) ||
             (actor.requireManager && !manager) ||
-            (!actor.interaction && !this.userMayWrite(channel, access))) {
+            (!actor.interaction && !this.userMayWrite(channel, access, granted))) {
             throw new ForbiddenException('You cannot post to this channel')
           }
         }
@@ -1332,17 +1413,16 @@ export class ChannelsService {
 
   async closeChannel(userId: string, clubId: string, channelId: string): Promise<{ archivedAt: string }> {
     const access = await this.assertClubChannel(userId, clubId, channelId)
-    if (access.channel.kind !== 'CUSTOM') throw new BadRequestException('Only private groups can be closed')
+    if (!access.isManager) throw new ForbiddenException('Only the people who run this chat can delete it')
+    const custom = access.channel.kind === 'CUSTOM'
     const result = await this.prisma.$transaction(async (tx) => {
-      await this.lockChannelMembers(tx, channelId, clubId, userId, true, true)
-      const membership = await tx.membership.findUnique({
-        where: { userId_clubId: { userId, clubId } }, select: { role: true },
-      })
-      if (!membership || !['OWNER', 'ADMIN'].includes(membership.role)) {
-        throw new ForbiddenException('Only club admins can close a group')
-      }
+      const actor = await this.lockChannelMembers(tx, channelId, clubId, userId, custom, true)
+      const manager = custom
+        ? this.isTeamStaff(actor)
+        : access.channel.teamId ? this.isCoach(actor) || this.isAdmin(actor) : this.isAdmin(actor)
+      if (!manager) throw new ForbiddenException('Only the people who run this chat can delete it')
       const channel = await tx.channel.findUnique({ where: { id: channelId } })
-      if (!channel || channel.clubId !== clubId || channel.kind !== 'CUSTOM') {
+      if (!channel || channel.clubId !== clubId) {
         throw new NotFoundException('Channel not found')
       }
       if (channel.archivedAt) return { archivedAt: channel.archivedAt, changed: false }
@@ -1358,6 +1438,32 @@ export class ChannelsService {
       this.eventEmitter.emit('channel.closed', { channelId, clubId, teamId: access.channel.teamId })
     }
     return { archivedAt: result.archivedAt.toISOString() }
+  }
+
+  /** Rename a chat or change its description. Same people as who may delete it. */
+  async updateChannelDetails(
+    userId: string,
+    clubId: string,
+    channelId: string,
+    input: UpdateChannelDetailsInput,
+  ): Promise<ChatChannelDetail> {
+    const access = await this.assertClubChannel(userId, clubId, channelId)
+    if (!access.isManager) throw new ForbiddenException('Only the people who run this chat can rename it')
+    await this.prisma.$transaction(async (tx) => {
+      await this.assertChannelOpen(tx, channelId)
+      await tx.channel.update({
+        where: { id: channelId },
+        data: {
+          name: input.name,
+          ...(input.description !== undefined ? { description: input.description || null } : {}),
+        },
+      })
+      await tx.auditLog.create({ data: {
+        clubId, type: 'CHAT_RENAMED', actorType: 'user', actorId: userId,
+        summary: 'Chat renamed', metadata: { channelId, name: input.name },
+      } })
+    })
+    return this.getChannelDetail(userId, clubId, channelId)
   }
 
   async moderateChannelMember(
@@ -1453,7 +1559,7 @@ export class ChannelsService {
   ): Promise<{ added: number }> {
     const result = await this.assertClubChannel(userId, clubId, channelId)
     if (result.channel.kind !== 'CUSTOM') {
-      throw new BadRequestException('Members are auto-managed for this channel')
+      return this.addPresetMembers(userId, clubId, result, userIds)
     }
     if (!result.isManager) throw new ForbiddenException('Only managers can add members')
     const teamId = result.channel.teamId
@@ -1494,6 +1600,102 @@ export class ChannelsService {
     return { added: addedIds.length }
   }
 
+  /**
+   * Preset chats (team, coaches, parents, club chats): the role-derived
+   * audience stays automatic, and managers add anyone from the team (team
+   * chat) or the club (club chat) on top. Adding someone who was removed
+   * brings them back.
+   */
+  private async addPresetMembers(
+    userId: string,
+    clubId: string,
+    result: ChannelAccessResult,
+    userIds: string[],
+  ): Promise<{ added: number }> {
+    if (!result.isManager) throw new ForbiddenException('Only managers can add members')
+    const channel = result.channel
+    const targets = Array.from(new Set(userIds.filter(Boolean)))
+    const added = await this.prisma.$transaction(async (tx) => {
+      await this.lockChannelMembers(tx, channel.id, clubId, userId, false)
+      if (channel.teamId) {
+        await this.assertEligibleGroupMembers(clubId, channel.teamId, targets, tx)
+      } else {
+        const members = await tx.membership.findMany({
+          where: { clubId, userId: { in: targets } },
+          select: { userId: true },
+        })
+        if ((members ?? []).length !== targets.length) {
+          throw new BadRequestException('User is not a member of this club')
+        }
+      }
+      const readers = new Set(await this.readersFor(channel))
+      const changed: string[] = []
+      for (const target of targets) {
+        const row = await tx.channelMember.findUnique({
+          where: { channelId_userId: { channelId: channel.id, userId: target } },
+          select: { removed: true, granted: true },
+        })
+        if (readers.has(target) && !row?.removed) continue
+        await tx.channelMember.upsert({
+          where: { channelId_userId: { channelId: channel.id, userId: target } },
+          create: { channelId: channel.id, userId: target, granted: true },
+          update: { granted: true, removed: false, postingSuspended: false },
+        })
+        changed.push(target)
+      }
+      if (changed.length) {
+        await tx.auditLog.create({ data: {
+          clubId, type: 'CHAT_MEMBERS_ADDED', actorType: 'user', actorId: userId,
+          summary: 'People added to a chat', metadata: { channelId: channel.id, userIds: changed },
+        } })
+      }
+      return changed
+    })
+    for (const id of added) {
+      this.eventEmitter.emit('channel.member.added', { userId: id, teamId: channel.teamId, channelId: channel.id })
+      this.eventEmitter.emit('realtime.access.changed', { userId: id })
+    }
+    return { added: added.length }
+  }
+
+  /** Preset chats: managers remove anyone; anyone can leave. */
+  private async removePresetMember(
+    userId: string,
+    clubId: string,
+    result: ChannelAccessResult,
+    targetUserId: string,
+  ): Promise<{ removed: boolean }> {
+    const channel = result.channel
+    const self = userId === targetUserId
+    if (!self && !result.isManager) throw new ForbiddenException('Only managers can remove members')
+    await this.prisma.$transaction(async (tx) => {
+      await this.lockChannelMembers(tx, channel.id, clubId, userId, false)
+      if (!self) {
+        const [actor, target] = await Promise.all([
+          tx.membership.findFirst({ where: { userId, clubId }, select: { role: true } }),
+          tx.membership.findFirst({ where: { userId: targetUserId, clubId }, select: { role: true } }),
+        ])
+        // The club owner stays; only the owner or an admin removes an admin.
+        if (target?.role === 'OWNER' ||
+          (target?.role === 'ADMIN' && !['OWNER', 'ADMIN'].includes(actor?.role ?? ''))) {
+          throw new ForbiddenException('You cannot remove this member')
+        }
+      }
+      await tx.channelMember.upsert({
+        where: { channelId_userId: { channelId: channel.id, userId: targetUserId } },
+        create: { channelId: channel.id, userId: targetUserId, removed: true },
+        update: { removed: true, granted: false },
+      })
+      await tx.auditLog.create({ data: {
+        clubId, type: 'CHAT_MEMBER_REMOVED', actorType: 'user', actorId: userId,
+        summary: self ? 'Left a chat' : 'Removed from a chat',
+        metadata: { channelId: channel.id, targetUserId },
+      } })
+    })
+    this.eventEmitter.emit('realtime.access.changed', { userId: targetUserId })
+    return { removed: true }
+  }
+
   async removeChannelMember(
     userId: string,
     clubId: string,
@@ -1502,8 +1704,7 @@ export class ChannelsService {
   ): Promise<{ removed: boolean }> {
     const result = await this.assertClubChannel(userId, clubId, channelId)
     if (result.channel.kind !== 'CUSTOM') {
-      // Default channels are role-derived: nobody can leave or be removed.
-      throw new BadRequestException('Members are auto-managed for this channel')
+      return this.removePresetMember(userId, clubId, result, targetUserId)
     }
     if (userId !== targetUserId && !result.isManager) {
       throw new ForbiddenException('Only managers can remove members')
@@ -1954,6 +2155,29 @@ export class ChannelsService {
     teamId: string | null
     clubId: string
   }): Promise<string[]> {
+    const roleReaders = await this.roleReadersFor(channel)
+    if ((channel.kind as ChannelKind) === 'CUSTOM') return roleReaders
+    // People added to a preset chat by hand, while still club members.
+    const grants = await this.prisma.channelMember.findMany({
+      where: { channelId: channel.id, granted: true, removed: false },
+      select: { userId: true },
+    })
+    const grantIds = (grants ?? []).map((row) => row.userId).filter((id) => !roleReaders.includes(id))
+    if (grantIds.length === 0) return roleReaders
+    const stillMembers = await this.prisma.membership.findMany({
+      where: { clubId: channel.clubId, userId: { in: grantIds } },
+      select: { userId: true },
+    })
+    return [...roleReaders, ...(stillMembers ?? []).map((row) => row.userId)]
+  }
+
+  private async roleReadersFor(channel: {
+    id: string
+    visibility: string
+    kind: string
+    teamId: string | null
+    clubId: string
+  }): Promise<string[]> {
     // CUSTOM channels: readers are exactly the explicit ChannelMember set,
     // independent of team role. Fan-out (push) must not leak to the audience.
     if ((channel.kind as ChannelKind) === 'CUSTOM') {
@@ -2039,8 +2263,9 @@ export class ChannelsService {
   private userMayWrite(
     channel: { kind: string; visibility: string; teamId: string | null },
     access: AccessCtx,
+    granted = false,
   ): boolean {
-    if (!this.userMayRead(channel.visibility as ChannelVisibility, access)) return false
+    if (!granted && !this.userMayRead(channel.visibility as ChannelVisibility, access)) return false
     const kind = channel.kind as ChannelKind
     if (kind === 'CLUB_NEWS') return this.isAdmin(access)
     if (kind === 'ANNOUNCEMENTS') {

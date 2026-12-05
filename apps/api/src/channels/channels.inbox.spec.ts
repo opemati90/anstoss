@@ -113,8 +113,8 @@ describe('ChannelsService.listInboxChannels', () => {
     const { service, prisma } = make()
     await service.listInboxChannels('coach', 'club-1')
     const channelReads = prisma.calls.filter((c) => c.model === 'channel' && c.op === 'findMany')
-    // provisioning reads (2 teams + club) + one listing read
-    expect(channelReads.length).toBe(4)
+    // provisioning reads (2 teams; no club-wide seeds) + one listing read
+    expect(channelReads.length).toBe(3)
     const before = prisma.calls.length
     await service.listInboxChannels('coach', 'club-1')
     const second = prisma.calls.slice(before).filter((c) => c.model === 'channel')

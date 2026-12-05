@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException } from '@nestjs/common'
+import { ForbiddenException } from '@nestjs/common'
 import { ChannelsService, isMuteActive } from './channels.service'
 
 function makeService(
@@ -353,11 +353,13 @@ describe('ChannelsService mute', () => {
 })
 
 describe('ChannelsService channel-scoped membership', () => {
-  it('refuses to leave or remove members of a default channel', async () => {
-    const { service } = makeService({ channel: TEAM })
-    await expect(
-      service.removeChannelMember('u-1', 'club-1', 'ch-team', 'u-1'),
-    ).rejects.toBeInstanceOf(BadRequestException)
+  it('lets the people who run a default channel remove someone, who then stays out', async () => {
+    const { service, prisma } = makeService({ channel: TEAM })
+    ;(prisma as unknown as { auditLog: { create: jest.Mock } }).auditLog = { create: jest.fn() }
+    await expect(service.removeChannelMember('u-1', 'club-1', 'ch-team', 'u-2')).resolves.toEqual({ removed: true })
+    expect(prisma.channelMember.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({ update: { removed: true, granted: false } }),
+    )
   })
 
   it('lets a member leave a CUSTOM group', async () => {

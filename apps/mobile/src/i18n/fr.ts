@@ -2882,6 +2882,7 @@ const base = {
       emptyBody: 'Ton entraîneur prépare encore le programme. Les entraînements et les matchs s’afficheront ici dès qu’ils seront fixés.',
     },
     coach: {
+      addTrainingOrMatch: 'Ajouter un entraînement ou un match',
       nextMatch: 'Prochain match',
       lineup: 'Composition',
       remind: 'Relancer {{count}} joueurs',
@@ -3094,8 +3095,8 @@ const base = {
       optionA11y_other: '{{label}}, {{count}} votes',
     },
     info: {
-      closeGroup: "Fermer le groupe",
-      closeGroupBody: "Le groupe et son historique seront masqués pour tous. Plus aucun message ne pourra être envoyé. Cette action est irréversible dans l’app.",
+      closeGroup: "Supprimer le chat",
+      closeGroupBody: "Le chat et son historique disparaissent pour tout le monde. Impossible d’annuler.",
       closeGroupError: "Impossible de fermer le groupe. Réessaie.",
 
       title: 'Infos de la discussion',
@@ -3107,6 +3108,9 @@ const base = {
       membersHeader_one: '{{count}} membre',
       membersHeader_other: '{{count}} membres',
       autoMembers: 'Les membres dépendent du rôle de chacun dans l’équipe.',
+      autoMembersManage: "Toute l’équipe est ajoutée automatiquement. Tu peux ajouter ou retirer des personnes.",
+      rename: "Renommer",
+      renameFailed: "Le nom n’a pas été enregistré. Réessaie.",
       addMembers: 'Ajouter des membres',
       doneAdding: 'Terminé',
       addMember: 'Ajouter {{name}}',

@@ -13,6 +13,9 @@ export function routeKindFor(item: Pick<InboxItem, 'type'>): ConversationKind {
   return item.type === 'DM' ? 'dm' : 'channel'
 }
 
+/** Names the server gives preset chats; anything else was chosen by the club. */
+const SEEDED_NAMES = new Set(['Team', 'Announcements', 'Coaches', 'Parents', 'Club news', 'Staff room'])
+
 /**
  * The name people see for a conversation. Default channels are named by
  * what they are (the seeded English row names never reach the UI); custom
@@ -23,6 +26,8 @@ export function conversationTitle(
   t: TFunction,
 ): string {
   if (item.type === 'DM') return item.title || t('chatHub.unknownPerson')
+  // A preset chat the club renamed keeps its new name.
+  if (item.kind !== 'CUSTOM' && item.title && !SEEDED_NAMES.has(item.title)) return item.title
   switch (item.kind) {
     case 'TEAM':
       return t('chatHub.kind.team')

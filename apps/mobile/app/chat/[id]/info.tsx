@@ -17,6 +17,7 @@ import {
   removeChannelMember,
   moderateChannelMember,
   closeChannel,
+  renameChannel,
 } from '../../../src/api/chat'
 import { useAuth } from '../../../src/context/AuthContext'
 import { useClubColors } from '../../../src/context/ClubThemeContext'
@@ -33,7 +34,8 @@ import { ChatMediaSection } from '../../../src/components/chat/ChatMediaSection'
 import { UserReportSheet } from '../../../src/components/chat/UserReportSheet'
 import { ErrorState } from '../../../src/components/ErrorState'
 import { Skeleton } from '../../../src/components/Skeleton'
-import { Avatar, Icon, ListRow, SectionGroup, Text } from '../../../src/components/ui'
+import { Avatar, BottomSheet, Button, Icon, ListRow, SectionGroup, Text } from '../../../src/components/ui'
+import { FormInput } from '../../../src/components/FormInput'
 import { space } from '../../../src/theme/tokens'
 import { RADIUS_MD } from '../../../src/theme/tokens'
 
@@ -66,6 +68,12 @@ export default function ConversationInfoScreen() {
   const [pinned, setPinned] = useState<PinnedMessage | null | undefined>(undefined)
   const [muteBusy, setMuteBusy] = useState(false)
   const [closing, setClosing] = useState(false)
+  // Rename sheet: any chat its managers run.
+  const [renameOpen, setRenameOpen] = useState(false)
+  const [nameDraft, setNameDraft] = useState('')
+  const [descriptionDraft, setDescriptionDraft] = useState('')
+  const [renaming, setRenaming] = useState(false)
+  const [renameError, setRenameError] = useState<string | null>(null)
   // M6: "Nutzer melden" opens a reason sheet (no Alert pickers).
   const [reportOpen, setReportOpen] = useState(false)
   // B1 client: a safeguarding rejection on add/remove shows inline.
@@ -143,6 +151,34 @@ export default function ConversationInfoScreen() {
   const removedMembers = members?.filter((m) => m.moderationStatus === 'removed') ?? []
   const isCustom = channel?.kind === 'CUSTOM'
   const canManage = Boolean(channel?.canManageMembers)
+  // Preset chats: people removed earlier can simply be added back.
+  const addable = isCustom
+    ? candidates
+    : (members?.filter((m) => !m.isMember) ?? [])
+
+  const openRename = () => {
+    setNameDraft(title)
+    setDescriptionDraft(channel?.description ?? '')
+    setRenameError(null)
+    setRenameOpen(true)
+  }
+
+  const saveRename = async () => {
+    const name = nameDraft.trim()
+    if (!clubId || !name || renaming) return
+    setRenaming(true)
+    setRenameError(null)
+    try {
+      await renameChannel(clubId, id, { name, description: descriptionDraft.trim() || null })
+      setRenameOpen(false)
+      detail.reload()
+      await refreshInbox(clubId)
+    } catch {
+      setRenameError(t('chatHub.info.renameFailed'))
+    } finally {
+      setRenaming(false)
+    }
+  }
   const amMember = inGroup.some((m) => m.userId === user?.id)
 
   const moderateMember = (member: ChatChannelMember) => {
@@ -383,6 +419,19 @@ export default function ConversationInfoScreen() {
           />
         </SectionGroup>
 
+        {kind === 'channel' && canManage ? (
+          <SectionGroup>
+            <ListRow
+              title={t('chatHub.info.rename')}
+              subtitle={title}
+              left={<Icon name="pencil" size="md" color={c.textSecondary} />}
+              onPress={openRename}
+              showChevron
+              testID="chat-info-rename"
+            />
+          </SectionGroup>
+        ) : null}
+
         {kind === 'channel' ? (
           <SectionGroup header={t('chatHub.info.pinned')}>
             {pinned === undefined ? (
@@ -409,7 +458,7 @@ export default function ConversationInfoScreen() {
         {kind === 'channel' ? (
           <SectionGroup
             header={t('chatHub.info.membersHeader', { count: inGroup.length })}
-            footer={isCustom ? undefined : t('chatHub.info.autoMembers')}
+            footer={isCustom ? undefined : canManage ? t('chatHub.info.autoMembersManage') : t('chatHub.info.autoMembers')}
           >
             {memberError ? (
               <View
@@ -424,7 +473,7 @@ export default function ConversationInfoScreen() {
                 </Text>
               </View>
             ) : null}
-            {canManage && isCustom ? (
+            {canManage ? (
               <ListRow
                 title={adding ? t('chatHub.info.doneAdding') : t('chatHub.info.addMembers')}
                 left={<Icon name={adding ? 'checkmark' : 'person.badge.plus'} size="md" color={c.primary} />}
@@ -433,7 +482,7 @@ export default function ConversationInfoScreen() {
               />
             ) : null}
             {adding
-              ? candidates.length === 0
+              ? addable.length === 0
                 ? [
                     <View key="none" style={styles.pad}>
                       <Text variant="footnote" color="secondary">
@@ -441,7 +490,7 @@ export default function ConversationInfoScreen() {
                       </Text>
                     </View>,
                   ]
-                : candidates.map((m) => (
+                : addable.map((m) => (
                     <ListRow
                       key={`add-${m.userId}`}
                       title={m.name}
@@ -475,12 +524,12 @@ export default function ConversationInfoScreen() {
                     left={<Avatar size={36} src={m.avatarUrl} fallbackText={m.name} tone="neutral" />}
                     disabled={busyUserId === m.userId}
                     onPress={
-                      m.canModerate && channel?.canModerateMembers ? () => moderateMember(m)
-                        : canManage && isCustom && !isMe ? () => confirmRemove(m) : undefined
+                      isCustom && m.canModerate && channel?.canModerateMembers ? () => moderateMember(m)
+                        : canManage && !isMe ? () => confirmRemove(m) : undefined
                     }
                     accessibilityLabel={
-                      m.canModerate && channel?.canModerateMembers ? t('chatModeration.title', { name: m.name })
-                        : canManage && isCustom && !isMe
+                      isCustom && m.canModerate && channel?.canModerateMembers ? t('chatModeration.title', { name: m.name })
+                        : canManage && !isMe
                         ? t('chatHub.info.removeA11y', { name: m.name })
                         : undefined
                     }
@@ -503,7 +552,7 @@ export default function ConversationInfoScreen() {
           <ChatMediaSection clubId={clubId} kind={kind} conversationId={id} />
         ) : null}
 
-        {kind === 'channel' && channel?.canModerateMembers && removedMembers.length > 0 ? (
+        {kind === 'channel' && isCustom && channel?.canModerateMembers && removedMembers.length > 0 ? (
           <SectionGroup header={t('chatModeration.removed')}>
             {removedMembers.map((member) => (
               <ListRow key={member.userId} title={member.name} subtitle={t('chatModeration.restore')}
@@ -543,9 +592,10 @@ export default function ConversationInfoScreen() {
           </SectionGroup>
         ) : null}
 
-        {isCustom && channel?.canClose ? (
+        {kind === 'channel' && channel?.canClose ? (
           <SectionGroup>
             <ListRow title={t('chatHub.info.closeGroup')}
+              left={<Icon name="trash" size="md" color={c.error} />}
               subtitle={t('chatHub.info.closeGroupBody')} subtitleNumberOfLines={3}
               onPress={confirmClose} disabled={closing} destructive testID="chat-info-close" />
           </SectionGroup>
@@ -563,6 +613,44 @@ export default function ConversationInfoScreen() {
           </SectionGroup>
         ) : null}
       </ScrollView>
+      <BottomSheet visible={renameOpen} onClose={() => setRenameOpen(false)} heightPct="auto" dismissible={!renaming}>
+        <View style={styles.sheet}>
+          <Text variant="title3" weight="bold" color="primary">
+            {t('chatHub.info.rename')}
+          </Text>
+          <FormInput
+            label={t('chatHub.new.groupName')}
+            value={nameDraft}
+            onChangeText={setNameDraft}
+            maxLength={60}
+            autoFocus
+            returnKeyType="done"
+            testID="chat-rename-input"
+          />
+          <FormInput
+            label={t('chatHub.new.groupDescription')}
+            value={descriptionDraft}
+            onChangeText={setDescriptionDraft}
+            placeholder={t('chatHub.new.groupDescriptionPlaceholder')}
+            maxLength={280}
+            multiline
+          />
+          {renameError ? (
+            <Text variant="footnote" color="error" accessibilityLiveRegion="polite">
+              {renameError}
+            </Text>
+          ) : null}
+          <Button
+            label={t('common.save')}
+            variant="filled"
+            fullWidth
+            loading={renaming}
+            disabled={!nameDraft.trim()}
+            onPress={() => void saveRename()}
+            testID="chat-rename-save"
+          />
+        </View>
+      </BottomSheet>
       {kind === 'dm' && clubId && dm?.otherUser ? (
         <UserReportSheet
           visible={reportOpen}
@@ -609,6 +697,7 @@ const styles = StyleSheet.create({
     marginTop: space.xs,
   },
   pad: { paddingHorizontal: space.md, paddingVertical: space.md },
+  sheet: { gap: space.md, paddingTop: space.sm },
   flex: { flex: 1, minWidth: 0 },
   inlineError: {
     flexDirection: 'row',

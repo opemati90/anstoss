@@ -2857,6 +2857,7 @@ const base = {
       emptyBody: 'O treinador ainda está a planear. Os treinos e jogos aparecem aqui assim que forem marcados.',
     },
     coach: {
+      addTrainingOrMatch: 'Adicionar treino ou jogo',
       nextMatch: 'Próximo jogo',
       lineup: 'Onze inicial',
       remind: 'Lembrar {{count}} jogadores',
@@ -3069,8 +3070,8 @@ const base = {
       optionA11y_other: '{{label}}, {{count}} votos',
     },
     info: {
-      closeGroup: "Fechar grupo",
-      closeGroupBody: "O grupo e o histórico ficam ocultos para todos e deixam de aceitar mensagens. Esta ação não pode ser anulada na app.",
+      closeGroup: "Apagar chat",
+      closeGroupBody: "O chat e o histórico desaparecem para todos. Não é possível anular.",
       closeGroupError: "Não foi possível fechar o grupo. Tenta novamente.",
 
       title: 'Informações da conversa',
@@ -3082,6 +3083,9 @@ const base = {
       membersHeader_one: '{{count}} membro',
       membersHeader_other: '{{count}} membros',
       autoMembers: 'Quem está aqui depende da função de cada pessoa na equipa.',
+      autoMembersManage: "Toda a equipa entra automaticamente. Podes adicionar ou remover pessoas.",
+      rename: "Mudar o nome",
+      renameFailed: "O nome não foi guardado. Tenta de novo.",
       addMembers: 'Adicionar membros',
       doneAdding: 'Concluído',
       addMember: 'Adicionar {{name}}',

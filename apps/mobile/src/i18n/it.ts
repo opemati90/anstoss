@@ -2872,6 +2872,7 @@ const base = {
       emptyBody: 'Il mister sta ancora organizzando. Allenamenti e partite compaiono qui appena sono fissati.',
     },
     coach: {
+      addTrainingOrMatch: 'Aggiungi allenamento o partita',
       nextMatch: 'Prossima partita',
       lineup: 'Formazione',
       remind: 'Sollecita {{count}} giocatori',
@@ -3084,8 +3085,8 @@ const base = {
       optionA11y_other: '{{label}}, {{count}} voti',
     },
     info: {
-      closeGroup: "Chiudi gruppo",
-      closeGroupBody: "Il gruppo e la sua cronologia saranno nascosti a tutti e non sarà più possibile inviare messaggi. Non puoi annullare questa azione nell’app.",
+      closeGroup: "Elimina chat",
+      closeGroupBody: "La chat e la sua cronologia spariscono per tutti. Non si può annullare.",
       closeGroupError: "Impossibile chiudere il gruppo. Riprova.",
 
       title: 'Info chat',
@@ -3097,6 +3098,9 @@ const base = {
       membersHeader_one: '{{count}} membro',
       membersHeader_other: '{{count}} membri',
       autoMembers: 'Chi fa parte di questa chat dipende dal ruolo nella squadra.',
+      autoMembersManage: "Tutta la squadra è dentro automaticamente. Puoi aggiungere o togliere persone.",
+      rename: "Rinomina",
+      renameFailed: "Il nome non è stato salvato. Riprova.",
       addMembers: 'Aggiungi membri',
       doneAdding: 'Fine',
       addMember: 'Aggiungi {{name}}',

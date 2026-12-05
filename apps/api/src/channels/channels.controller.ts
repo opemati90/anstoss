@@ -15,6 +15,7 @@ import {
   moderateChannelMemberSchema,
   createGroupChannelSchema,
   postChannelMessageSchema,
+  updateChannelDetailsSchema,
   updateChatMuteSchema,
 } from '@anstoss/shared'
 import { ClerkAuthGuard } from '../auth/clerk.guard'
@@ -111,6 +112,19 @@ export class ChannelsController {
   ) {
     const input = parseBody(updateChatMuteSchema, body)
     return this.channelsService.setChannelMute(user.id, clubId, channelId, input)
+  }
+
+  /** Rename a chat or change its description. */
+  @Patch('clubs/:clubId/channels/:channelId/details')
+  @RateLimit('write')
+  async updateDetails(
+    @CurrentUser() user: { id: string },
+    @Param('clubId') clubId: string,
+    @Param('channelId') channelId: string,
+    @Body() body: unknown,
+  ) {
+    const input = parseBody(updateChannelDetailsSchema, body)
+    return this.channelsService.updateChannelDetails(user.id, clubId, channelId, input)
   }
 
   @Post('clubs/:clubId/channels/:channelId/close')

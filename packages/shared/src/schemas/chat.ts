@@ -12,6 +12,13 @@ export const createGroupChannelSchema = z.object({
   memberIds: z.array(z.string().min(1)).min(1).max(200),
 })
 
+/** Rename a chat or change its description (any chat its managers run). */
+export const updateChannelDetailsSchema = z.object({
+  name: z.string().trim().min(1).max(60),
+  description: z.string().trim().max(280).nullable().optional(),
+})
+export type UpdateChannelDetailsInput = z.infer<typeof updateChannelDetailsSchema>
+
 export const updateChatMuteSchema = z
   .object({
     muted: z.boolean(),

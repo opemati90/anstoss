@@ -66,11 +66,17 @@ describe('private group close control', () => {
     expect(mockClose.mock.invocationCallOrder[0]).toBeLessThan(mockRefresh.mock.invocationCallOrder[0])
   })
 
-  it.each([['CUSTOM', false], ['TEAM', true]])('hides close for %s with canClose=%s', async (kind, canClose) => {
-    mockKind = kind as string; mockCanClose = canClose as boolean
+  it('hides delete when the caller does not run the chat', async () => {
+    mockKind = 'CUSTOM'; mockCanClose = false
     const screen = render(<ConversationInfoScreen />)
     await waitFor(() => expect(mockMembers).toHaveBeenCalled())
     expect(screen.queryByTestId('chat-info-close')).toBeNull()
+  })
+
+  it('offers delete on a preset team chat too', async () => {
+    mockKind = 'TEAM'; mockCanClose = true
+    const screen = render(<ConversationInfoScreen />)
+    expect(await screen.findByTestId('chat-info-close')).toBeTruthy()
   })
 
   it('keeps the group screen open and reports a failed close', async () => {

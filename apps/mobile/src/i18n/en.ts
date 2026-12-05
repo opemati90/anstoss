@@ -2849,6 +2849,7 @@ const base = {
       emptyBody: 'Your coach is still planning. Training sessions and matches appear here as soon as they\'re set.',
     },
     coach: {
+      addTrainingOrMatch: 'Add training or match',
       nextMatch: 'Next match',
       lineup: 'Line-up',
       remind: 'Remind {{count}} players',
@@ -3061,8 +3062,8 @@ const base = {
       optionA11y_other: '{{label}}, {{count}} votes',
     },
     info: {
-      closeGroup: "Close group",
-      closeGroupBody: "This hides the group and its history from everyone and stops new messages. This cannot be undone in the app.",
+      closeGroup: "Delete chat",
+      closeGroupBody: "This removes the chat and its history for everyone. It cannot be undone.",
       closeGroupError: "Could not close the group. Try again.",
 
       title: 'Chat info',
@@ -3074,6 +3075,9 @@ const base = {
       membersHeader_one: '{{count}} member',
       membersHeader_other: '{{count}} members',
       autoMembers: 'Who’s in here follows from each person’s role on the team.',
+      autoMembersManage: "Everyone on the team is in automatically. You can add or remove people.",
+      rename: "Rename",
+      renameFailed: "Couldn’t save the name. Try again.",
       addMembers: 'Add members',
       doneAdding: 'Done',
       addMember: 'Add {{name}}',

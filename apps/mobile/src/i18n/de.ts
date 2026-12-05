@@ -2890,6 +2890,7 @@ const base = {
       emptyBody: 'Dein Trainer plant noch. Trainings und Spiele erscheinen hier, sobald sie feststehen.',
     },
     coach: {
+      addTrainingOrMatch: 'Training oder Spiel anlegen',
       nextMatch: 'Nächstes Spiel',
       lineup: 'Aufstellung',
       remind: 'Erinnerung an {{count}} senden',
@@ -3102,8 +3103,8 @@ const base = {
       optionA11y_other: '{{label}}, {{count}} Stimmen',
     },
     info: {
-      closeGroup: "Gruppe schließen",
-      closeGroupBody: "Die Gruppe und ihr Verlauf werden für alle ausgeblendet. Neue Nachrichten sind nicht mehr möglich. Dies kann in der App nicht rückgängig gemacht werden.",
+      closeGroup: "Chat löschen",
+      closeGroupBody: "Der Chat und sein Verlauf verschwinden für alle. Das lässt sich nicht rückgängig machen.",
       closeGroupError: "Gruppe konnte nicht geschlossen werden. Versuche es erneut.",
 
       title: 'Chat-Infos',
@@ -3115,6 +3116,9 @@ const base = {
       membersHeader_one: '{{count}} Mitglied',
       membersHeader_other: '{{count}} Mitglieder',
       autoMembers: 'Wer hier dabei ist, ergibt sich aus der Rolle im Team.',
+      autoMembersManage: "Alle aus dem Team sind automatisch dabei. Du kannst Leute hinzufügen oder entfernen.",
+      rename: "Umbenennen",
+      renameFailed: "Der Name wurde nicht gespeichert. Versuch es noch mal.",
       addMembers: 'Mitglieder hinzufügen',
       doneAdding: 'Fertig',
       addMember: '{{name}} hinzufügen',

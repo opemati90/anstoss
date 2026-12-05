@@ -3256,6 +3256,7 @@ const base = {
       emptyBody: 'Antrenörün hâlâ planlıyor. Antrenmanlar ve maçlar belli olunca burada görünür.',
     },
     coach: {
+      addTrainingOrMatch: 'Antrenman veya maç ekle',
       nextMatch: 'Sıradaki maç',
       lineup: 'İlk 11',
       remind: '{{count}} oyuncuya hatırlat',
@@ -3468,8 +3469,8 @@ const base = {
       optionA11y_other: '{{label}}, {{count}} oy',
     },
     info: {
-      closeGroup: "Grubu kapat",
-      closeGroupBody: "Grup ve geçmişi herkesten gizlenir ve yeni mesajlar durdurulur. Bu işlem uygulamada geri alınamaz.",
+      closeGroup: "Sohbeti sil",
+      closeGroupBody: "Sohbet ve geçmişi herkes için kaldırılır. Geri alınamaz.",
       closeGroupError: "Grup kapatılamadı. Tekrar dene.",
 
       title: 'Sohbet bilgisi',
@@ -3481,6 +3482,9 @@ const base = {
       membersHeader_one: '{{count}} üye',
       membersHeader_other: '{{count}} üye',
       autoMembers: 'Burada kimin olduğu takımdaki rolüne göre belirlenir.',
+      autoMembersManage: "Takımdaki herkes otomatik olarak dahil. Kişi ekleyip çıkarabilirsin.",
+      rename: "Yeniden adlandır",
+      renameFailed: "Ad kaydedilemedi. Tekrar dene.",
       addMembers: 'Üye ekle',
       doneAdding: 'Bitti',
       addMember: 'Ekle: {{name}}',

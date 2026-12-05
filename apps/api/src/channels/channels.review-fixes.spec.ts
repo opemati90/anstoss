@@ -258,7 +258,7 @@ describe('H4 provisioning', () => {
     const { service, prisma } = build()
     await service.ensureTeamChannels(CLUB, TEAM, 'U13')
     const writes = () => prisma.calls.filter((c) => c.model === 'channel' && ['create', 'update', 'upsert'].includes(c.op)).length
-    expect(writes()).toBe(4) // TEAM, ANNOUNCEMENTS, COACHES, PARENTS
+    expect(writes()).toBe(3) // TEAM, COACHES, PARENTS
     const reads = prisma.calls.length
     await service.ensureTeamChannels(CLUB, TEAM, 'U13')
     expect(prisma.calls.length).toBe(reads)
@@ -266,20 +266,20 @@ describe('H4 provisioning', () => {
     // A fresh process sees correct rows and writes nothing.
     const fresh = new ChannelsService(prisma as never, teamsServiceFor(prisma) as never, { emit: jest.fn() } as never)
     await fresh.ensureTeamChannels(CLUB, TEAM, 'U13')
-    expect(writes()).toBe(4)
+    expect(writes()).toBe(3)
   })
 
   it('seeds the Eltern channel for youth teams only', async () => {
     const { service, prisma } = build()
     await service.ensureTeamChannels(CLUB, OTHER_TEAM, 'Herren')
-    expect(prisma.rows('channel').map((c) => c.slug).sort()).toEqual(['announcements', 'coaches', 'team'])
+    expect(prisma.rows('channel').map((c) => c.slug).sort()).toEqual(['coaches', 'team'])
   })
 
   it('provisions on team.created', async () => {
     const { service, prisma } = build()
     await service.onTeamCreated({ clubId: CLUB, teamId: OTHER_TEAM, ageGroup: 'Herren' })
     const kinds = prisma.rows('channel').filter((c) => c.teamId === OTHER_TEAM).map((c) => c.kind)
-    expect(kinds.sort()).toEqual(['ANNOUNCEMENTS', 'COACHES', 'TEAM'])
+    expect(kinds.sort()).toEqual(['COACHES', 'TEAM'])
   })
 })
 
@@ -290,11 +290,10 @@ describe('M2 unread since join', () => {
     await service.listInboxChannels('adult', CLUB)
     const [strings, ...values] = spy.mock.calls[0] as unknown as [string[], ...unknown[]]
     expect(strings.join('?')).toContain('m."createdAt" > s."since"')
-    // adult joined the U13 on 2026-06-01; its team channels count from then,
-    // club channels from the club membership (2026-01-01).
+    // adult joined the U13 on 2026-06-01; its team channels count from then.
+    // (New clubs have no club-wide chats any more.)
     const bound = (values as Array<{ values?: unknown[] }>).flatMap((v) => v?.values ?? [v])
     const flat = (bound as Array<{ values?: unknown[] }>).flatMap((v) => v?.values ?? [v])
     expect(flat).toContain(new Date('2026-06-01').toISOString())
-    expect(flat).toContain(new Date('2026-01-01').toISOString())
   })
 })
