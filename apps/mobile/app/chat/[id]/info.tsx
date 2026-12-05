@@ -164,8 +164,11 @@ export default function ConversationInfoScreen() {
   }
 
   const saveRename = async () => {
-    const name = nameDraft.trim()
-    if (!clubId || !name || renaming) return
+    const typed = nameDraft.trim()
+    if (!clubId || !typed || renaming) return
+    // Untouched name: keep the stored one, so a translated label never
+    // becomes everyone's chat name.
+    const name = typed === title.trim() && channel?.name ? channel.name : typed
     setRenaming(true)
     setRenameError(null)
     try {
@@ -601,7 +604,7 @@ export default function ConversationInfoScreen() {
           </SectionGroup>
         ) : null}
 
-        {isCustom && amMember ? (
+        {kind === 'channel' && amMember ? (
           <SectionGroup>
             <ListRow
               title={t('chatHub.info.leave')}

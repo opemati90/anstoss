@@ -3052,6 +3052,8 @@ export class UsersService {
         channel: {
           clubId,
           kind: 'ANNOUNCEMENTS',
+          archivedAt: null,
+          NOT: { members: { some: { userId, removed: true } } },
           visibility: { in: readable },
           OR: [
             { teamId: null },

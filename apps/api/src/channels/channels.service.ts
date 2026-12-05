@@ -70,6 +70,14 @@ export type ChannelAccessResult = {
   access: AccessCtx
   /** Manager of the channel's team or a club manager. */
   isManager: boolean
+  /**
+   * Runs this chat: may rename, delete, add and remove people. Staff of the
+   * chat's team (club admins, the team's head/assistant coaches) for team
+   * chats and groups; club admins for club-wide chats.
+   */
+  canRun?: boolean
+  /** Hand-added to a preset chat: history starts when they were added. */
+  historyFrom?: Date
 }
 
 /** A mute is active while muted is set and mutedUntil (if any) is ahead. */
@@ -312,6 +320,9 @@ export class ChannelsService {
         messageType: 'TEXT',
         channel: {
           kind: 'ANNOUNCEMENTS',
+          archivedAt: null,
+          // Not from a chat the caller was removed from.
+          NOT: { members: { some: { userId, removed: true } } },
           OR: [{ teamId: null }, ...(teamIds.length ? [{ teamId: { in: teamIds } }] : [])],
         },
       },
@@ -495,7 +506,8 @@ export class ChannelsService {
         writable.set(c.id, true)
         continue
       }
-      const isGranted = granted.has(c.id)
+      // A grant on a team chat only counts while the caller can read the team.
+      const isGranted = granted.has(c.id) && (!c.teamId || readableTeam(c.teamId))
       if (c.teamId) {
         const access = teamAccess(c.teamId)
         if (c.kind === 'PARENTS' && !youthByTeam.get(c.teamId) && (c.messages?.length ?? 0) === 0) {
@@ -965,6 +977,7 @@ export class ChannelsService {
       canWrite: result.canWrite && !result.channel.archivedAt && !restriction?.removed && !restriction?.postingSuspended,
       postingSuspended: restriction?.postingSuspended ?? false,
       isManager: result.isManager && !restriction?.removed && !restriction?.postingSuspended,
+      canRun: Boolean(result.canRun) && !restriction?.removed && !restriction?.postingSuspended,
     }
   }
 
@@ -1011,6 +1024,7 @@ export class ChannelsService {
         canRead: true,
         canWrite: true,
         isManager: this.isTeamStaff(access),
+        canRun: this.isTeamStaff(access),
       }
     }
 
@@ -1021,16 +1035,19 @@ export class ChannelsService {
       } catch {
         return base
       }
-      const granted = await this.isGranted(userId, channelId)
-      const canRead = granted || this.userMayRead(channel.visibility as ChannelVisibility, access)
+      const grant = await this.grantFor(userId, channelId)
+      const roleRead = this.userMayRead(channel.visibility as ChannelVisibility, access)
+      const canRead = Boolean(grant) || roleRead
       return {
         ...base,
         access,
         canRead,
         canWrite:
           canRead &&
-          this.userMayWrite(channel, access, granted),
+          this.userMayWrite(channel, access, Boolean(grant)),
         isManager: this.isCoach(access) || this.isAdmin(access),
+        canRun: this.isTeamStaff(access),
+        historyFrom: grant && !roleRead ? grant.createdAt : undefined,
       }
     }
 
@@ -1046,25 +1063,50 @@ export class ChannelsService {
     ])
     if (!membership) return base
     const access: AccessCtx = { membership, activeTeamAccess: activeTeamAccess ?? [] }
-    const granted = await this.isGranted(userId, channelId)
-    const canRead = granted || this.userMayRead(channel.visibility as ChannelVisibility, access)
+    const grant = await this.grantFor(userId, channelId)
+    const roleRead = this.userMayRead(channel.visibility as ChannelVisibility, access)
+    const canRead = Boolean(grant) || roleRead
     return {
       ...base,
       access,
       canRead,
       canWrite:
         canRead &&
-        this.userMayWrite(channel, access, granted),
+        this.userMayWrite(channel, access, Boolean(grant)),
       isManager: this.isAdmin(access),
+      canRun: this.isAdmin(access),
+      historyFrom: grant && !roleRead ? grant.createdAt : undefined,
     }
   }
 
-  private async isGranted(userId: string, channelId: string): Promise<boolean> {
+  /** A live hand-added membership of a preset chat, with when it started. */
+  private async grantFor(userId: string, channelId: string): Promise<{ createdAt: Date } | null> {
     const row = await this.prisma.channelMember.findUnique({
       where: { channelId_userId: { channelId, userId } },
-      select: { granted: true, removed: true },
+      select: { granted: true, removed: true, createdAt: true },
     })
-    return Boolean(row?.granted && !row.removed)
+    return row?.granted && !row.removed ? { createdAt: row.createdAt } : null
+  }
+
+  /** Whether a manager context (reloaded under the member lock) runs this chat. */
+  private runsChannel(channel: { kind: string; teamId: string | null }, actor: AccessCtx): boolean {
+    if (channel.kind === 'CUSTOM' || channel.teamId) return this.isTeamStaff(actor)
+    return this.isAdmin(actor)
+  }
+
+  /** Per chat, the date a caller's hand-added membership started. */
+  async grantFloors(userId: string, channelIds: string[]): Promise<Map<string, Date>> {
+    if (channelIds.length === 0) return new Map()
+    const rows = await this.prisma.channelMember.findMany({
+      where: { userId, channelId: { in: channelIds }, granted: true, removed: false },
+      select: { channelId: true, createdAt: true },
+    })
+    return new Map((rows ?? []).map((row) => [row.channelId, row.createdAt]))
+  }
+
+  /** Lower bound on message dates this caller may see in a chat, if any. */
+  historyFloor(access: Pick<ChannelAccessResult, 'historyFrom'>): Date | undefined {
+    return access.historyFrom
   }
 
   async assertReadableChannel(userId: string, channelId: string): Promise<ChannelAccessResult> {
@@ -1102,9 +1144,9 @@ export class ChannelsService {
       ...rest,
       memberCount,
       // Managers run every chat: rename, delete, add and remove people.
-      canManageMembers: !row.archivedAt && result.isManager,
+      canManageMembers: !row.archivedAt && Boolean(result.canRun),
       canModerateMembers: !row.archivedAt && result.isManager && this.isAdmin(result.access),
-      canClose: !row.archivedAt && result.isManager,
+      canClose: !row.archivedAt && Boolean(result.canRun),
     }
   }
 
@@ -1413,14 +1455,11 @@ export class ChannelsService {
 
   async closeChannel(userId: string, clubId: string, channelId: string): Promise<{ archivedAt: string }> {
     const access = await this.assertClubChannel(userId, clubId, channelId)
-    if (!access.isManager) throw new ForbiddenException('Only the people who run this chat can delete it')
+    if (!access.canRun) throw new ForbiddenException('Only the people who run this chat can delete it')
     const custom = access.channel.kind === 'CUSTOM'
     const result = await this.prisma.$transaction(async (tx) => {
       const actor = await this.lockChannelMembers(tx, channelId, clubId, userId, custom, true)
-      const manager = custom
-        ? this.isTeamStaff(actor)
-        : access.channel.teamId ? this.isCoach(actor) || this.isAdmin(actor) : this.isAdmin(actor)
-      if (!manager) throw new ForbiddenException('Only the people who run this chat can delete it')
+      if (!this.runsChannel(access.channel, actor)) throw new ForbiddenException('Only the people who run this chat can delete it')
       const channel = await tx.channel.findUnique({ where: { id: channelId } })
       if (!channel || channel.clubId !== clubId) {
         throw new NotFoundException('Channel not found')
@@ -1440,6 +1479,47 @@ export class ChannelsService {
     return { archivedAt: result.archivedAt.toISOString() }
   }
 
+  /**
+   * New teams have no announcements chat. The first time team staff post an
+   * announcement it is created, unless the club deleted it, which stays final.
+   */
+  async ensureAnnouncementsChannel(userId: string, teamId: string): Promise<{ id: string }> {
+    const access = await this.teamsService.assertReadableAccess(userId, teamId)
+    if (!this.isTeamStaff(access)) {
+      throw new ForbiddenException('Only the team staff can post announcements')
+    }
+    const clubId = access.team.clubId
+    const existing = await this.prisma.channel.findFirst({
+      where: { clubId, teamId, kind: 'ANNOUNCEMENTS' },
+      select: { id: true, archivedAt: true },
+      orderBy: { createdAt: 'asc' },
+    })
+    if (existing && !existing.archivedAt) return { id: existing.id }
+    if (existing) throw new BadRequestException('The announcements chat was deleted')
+    try {
+      const created = await this.prisma.channel.create({
+        data: {
+          clubId,
+          teamId,
+          slug: 'announcements',
+          kind: 'ANNOUNCEMENTS',
+          name: 'Announcements',
+          visibility: 'MEMBERS',
+        },
+        select: { id: true },
+      })
+      return created
+    } catch (error) {
+      if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002') throw error
+      const row = await this.prisma.channel.findFirst({
+        where: { clubId, teamId, slug: 'announcements', archivedAt: null },
+        select: { id: true },
+      })
+      if (!row) throw new BadRequestException('The announcements chat was deleted')
+      return row
+    }
+  }
+
   /** Rename a chat or change its description. Same people as who may delete it. */
   async updateChannelDetails(
     userId: string,
@@ -1448,9 +1528,12 @@ export class ChannelsService {
     input: UpdateChannelDetailsInput,
   ): Promise<ChatChannelDetail> {
     const access = await this.assertClubChannel(userId, clubId, channelId)
-    if (!access.isManager) throw new ForbiddenException('Only the people who run this chat can rename it')
+    if (!access.canRun) throw new ForbiddenException('Only the people who run this chat can rename it')
     await this.prisma.$transaction(async (tx) => {
-      await this.assertChannelOpen(tx, channelId)
+      const actor = await this.lockChannelMembers(tx, channelId, clubId, userId, access.channel.kind === 'CUSTOM')
+      if (!this.runsChannel(access.channel, actor)) {
+        throw new ForbiddenException('Only the people who run this chat can rename it')
+      }
       await tx.channel.update({
         where: { id: channelId },
         data: {
@@ -1511,7 +1594,11 @@ export class ChannelsService {
         }
       }
       // Restore removes only restrictions, never base membership requirements.
-      const data = { removed: action === 'remove', postingSuspended: action === 'suspend' }
+      const data = {
+        removed: action === 'remove',
+        postingSuspended: action === 'suspend',
+        adminLocked: action !== 'restore',
+      }
       await tx.channelMember.upsert({
         where: { channelId_userId: { channelId, userId: targetUserId } },
         create: { channelId, userId: targetUserId, ...data }, update: data,
@@ -1612,11 +1699,12 @@ export class ChannelsService {
     result: ChannelAccessResult,
     userIds: string[],
   ): Promise<{ added: number }> {
-    if (!result.isManager) throw new ForbiddenException('Only managers can add members')
+    if (!result.canRun) throw new ForbiddenException('Only managers can add members')
     const channel = result.channel
     const targets = Array.from(new Set(userIds.filter(Boolean)))
     const added = await this.prisma.$transaction(async (tx) => {
-      await this.lockChannelMembers(tx, channel.id, clubId, userId, false)
+      const actor = await this.lockChannelMembers(tx, channel.id, clubId, userId, false)
+      if (!this.runsChannel(channel, actor)) throw new ForbiddenException('Only managers can add members')
       if (channel.teamId) {
         await this.assertEligibleGroupMembers(clubId, channel.teamId, targets, tx)
       } else {
@@ -1629,17 +1717,35 @@ export class ChannelsService {
         }
       }
       const readers = new Set(await this.readersFor(channel))
+      const byRole = new Set(await this.roleReadersFor(channel))
+      const rows = await tx.channelMember.findMany({
+        where: { channelId: channel.id, userId: { in: targets } },
+        select: { userId: true, removed: true, postingSuspended: true, adminLocked: true },
+      })
+      const rowBy = new Map(rows.map((row) => [row.userId, row]))
+      // Someone an admin removed or suspended comes back only through an admin.
+      if (!this.isAdmin(actor) && targets.some((id) => {
+        const row = rowBy.get(id)
+        return row?.adminLocked || row?.postingSuspended
+      })) {
+        throw new ForbiddenException('An admin must restore moderated chat access first')
+      }
+      const additions = targets.filter((id) => !readers.has(id) || rowBy.get(id)?.removed)
+      // Same safety rule as private groups: no unsupervised minors.
+      await this.assertGroupSafeguarding(clubId, channel.teamId,
+        [...Array.from(readers), ...additions], undefined, tx)
       const changed: string[] = []
-      for (const target of targets) {
-        const row = await tx.channelMember.findUnique({
-          where: { channelId_userId: { channelId: channel.id, userId: target } },
-          select: { removed: true, granted: true },
-        })
-        if (readers.has(target) && !row?.removed) continue
+      for (const target of additions) {
+        // Role-derived members only need their removal lifted; others are
+        // granted access, and their history starts now.
+        const granted = !byRole.has(target)
         await tx.channelMember.upsert({
           where: { channelId_userId: { channelId: channel.id, userId: target } },
-          create: { channelId: channel.id, userId: target, granted: true },
-          update: { granted: true, removed: false, postingSuspended: false },
+          create: { channelId: channel.id, userId: target, granted, removed: false, postingSuspended: false },
+          update: {
+            granted, removed: false, postingSuspended: false, adminLocked: false,
+            ...(granted ? { createdAt: new Date() } : {}),
+          },
         })
         changed.push(target)
       }
@@ -1667,9 +1773,14 @@ export class ChannelsService {
   ): Promise<{ removed: boolean }> {
     const channel = result.channel
     const self = userId === targetUserId
-    if (!self && !result.isManager) throw new ForbiddenException('Only managers can remove members')
+    if (!self && !result.canRun) throw new ForbiddenException('Only managers can remove members')
     await this.prisma.$transaction(async (tx) => {
-      await this.lockChannelMembers(tx, channel.id, clubId, userId, false)
+      const actor = await this.lockChannelMembers(tx, channel.id, clubId, userId, false)
+      if (!self && !this.runsChannel(channel, actor)) throw new ForbiddenException('Only managers can remove members')
+      if (!self && !(await this.isMinorOrUnknown(targetUserId, tx))) {
+        const remaining = (await this.readersFor(channel)).filter((id) => id !== targetUserId)
+        await this.assertGroupSafeguarding(clubId, channel.teamId, remaining, 'GROUP_REMOVE_BREAKS_SAFEGUARD', tx)
+      }
       if (!self) {
         const [actor, target] = await Promise.all([
           tx.membership.findFirst({ where: { userId, clubId }, select: { role: true } }),
@@ -1683,8 +1794,8 @@ export class ChannelsService {
       }
       await tx.channelMember.upsert({
         where: { channelId_userId: { channelId: channel.id, userId: targetUserId } },
-        create: { channelId: channel.id, userId: targetUserId, removed: true },
-        update: { removed: true, granted: false },
+        create: { channelId: channel.id, userId: targetUserId, removed: true, adminLocked: !self && this.isAdmin(actor) },
+        update: { removed: true, granted: false, adminLocked: !self && this.isAdmin(actor) },
       })
       await tx.auditLog.create({ data: {
         clubId, type: 'CHAT_MEMBER_REMOVED', actorType: 'user', actorId: userId,
@@ -1790,9 +1901,14 @@ export class ChannelsService {
     channelId: string,
     tab: ChatMediaTab,
   ): Promise<ChatMediaItem[]> {
-    await this.assertClubChannel(userId, clubId, channelId)
+    const access = await this.assertClubChannel(userId, clubId, channelId)
     const rows = await this.prisma.message.findMany({
-      where: { channelId, deletedAt: null, ...(chatMediaWhere(tab) as Prisma.MessageWhereInput) },
+      where: {
+        channelId,
+        deletedAt: null,
+        ...(access.historyFrom ? { createdAt: { gte: access.historyFrom } } : {}),
+        ...(chatMediaWhere(tab) as Prisma.MessageWhereInput),
+      },
       select: {
         id: true,
         messageType: true,
@@ -2166,9 +2282,32 @@ export class ChannelsService {
     if (grantIds.length === 0) return roleReaders
     const stillMembers = await this.prisma.membership.findMany({
       where: { clubId: channel.clubId, userId: { in: grantIds } },
-      select: { userId: true },
+      select: { userId: true, role: true },
     })
-    return [...roleReaders, ...(stillMembers ?? []).map((row) => row.userId)]
+    let eligible = (stillMembers ?? []).map((row) => row.userId)
+    if (channel.teamId && eligible.length > 0) {
+      // A grant on a team chat lapses with the team: club managers, people
+      // with active access to the team, or guardians linked to it.
+      const [onTeam, guardians] = await Promise.all([
+        this.prisma.teamAccess.findMany({
+          where: { teamId: channel.teamId, userId: { in: eligible }, ...activeTeamAccessWhere() },
+          select: { userId: true },
+        }),
+        this.prisma.guardianRelationship.findMany({
+          where: { clubId: channel.clubId, teamId: channel.teamId, parentUserId: { in: eligible } },
+          select: { parentUserId: true },
+        }),
+      ])
+      const managers = new Set((stillMembers ?? [])
+        .filter((row) => ['OWNER', 'ADMIN', 'COACH'].includes(row.role as string))
+        .map((row) => row.userId))
+      const team = new Set([
+        ...(onTeam ?? []).map((row) => row.userId),
+        ...(guardians ?? []).map((row) => row.parentUserId),
+      ])
+      eligible = eligible.filter((id) => managers.has(id) || team.has(id))
+    }
+    return [...roleReaders, ...eligible]
   }
 
   private async roleReadersFor(channel: {

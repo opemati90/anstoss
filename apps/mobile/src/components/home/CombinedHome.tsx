@@ -59,6 +59,8 @@ export function CombinedHome({ clubId, teamId, hats, onRefreshStateChange }: Com
   // How many people are on the team; null until known. A coach or board
   // member alone on a fresh team gets the first steps (invite, first event).
   const [squadCount, setSquadCount] = useState<number | null>(null)
+  // Any event ever, so "Create the first event" stays done after it passed.
+  const [hadEvents, setHadEvents] = useState(false)
   const runsTeam = coaches || board
 
   const load = useCallback(async () => {
@@ -68,16 +70,20 @@ export function CombinedHome({ clubId, teamId, hats, onRefreshStateChange }: Com
       setRefreshing(false)
       return
     }
-    const [list, ops] = await Promise.all([
+    const [list, ops, past] = await Promise.all([
       api<EventFeedItem[]>(`/clubs/${clubId}/events?teamId=${teamId}&scope=upcoming&limit=10`).catch(
         () => null,
       ),
       runsTeam
         ? api<{ squadCount?: number }>(`/clubs/${clubId}/teams/${teamId}/roster-ops`).catch(() => null)
         : Promise.resolve(null),
+      runsTeam
+        ? api<EventFeedItem[]>(`/clubs/${clubId}/events?teamId=${teamId}&scope=past&limit=1`).catch(() => null)
+        : Promise.resolve(null),
     ])
     if (mine !== seq.current) return
     if (ops && typeof ops.squadCount === 'number') setSquadCount(ops.squadCount)
+    if (Array.isArray(past) && past.length > 0) setHadEvents(true)
     if (list === null) setError(true)
     else {
       setError(false)
@@ -195,9 +201,9 @@ export function CombinedHome({ clubId, teamId, hats, onRefreshStateChange }: Com
   const draft = nextMatch?.lineupDraft ?? null
   const joinCount = inbox.inbox?.joinRequests.count ?? 0
   const duesCount = inbox.inbox?.overdueDues.count ?? 0
-  // Only you on the team so far: show how to get the team in.
-  const firstStart = runsTeam && Boolean(teamId) && squadCount !== null && squadCount <= 1
-  const openEvents = events.some((event) => !event.cancelledAt)
+  // Nobody but you plays on the team yet: show how to get the team in.
+  const firstStart = runsTeam && Boolean(teamId) && squadCount !== null && squadCount <= (plays ? 1 : 0)
+  const openEvents = events.some((event) => !event.cancelledAt) || hadEvents
 
   return (
     <View style={styles.root}>

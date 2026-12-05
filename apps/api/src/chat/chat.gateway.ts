@@ -15,6 +15,7 @@ import { installRedisAdapter } from '../realtime/redis-adapter'
 import { Redis } from 'ioredis'
 import { verifySessionToken } from '../auth/otp/jwt.util'
 import { bindAppleSocketSession, disconnectRevokedAppleSessions } from '../auth/oauth/apple-session'
+import type { Prisma } from '@prisma/client'
 import { PrismaService } from '../prisma/prisma.service'
 import { PushService } from '../push/push.service'
 import { DmService } from '../dm/dm.service'
@@ -888,13 +889,19 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect, On
     const visibleChannels = await this.channelsService.listForUser(userId, data.teamId)
     const visibleChannelIds = visibleChannels.map((c) => c.id)
     const blockedUserIds = await this.moderationService.listBlockedUserIds(userId)
+    // Hand-added members only search from when they were added.
+    const floors = await this.channelsService.grantFloors(userId, visibleChannelIds)
+    const channelScope: Prisma.MessageWhereInput[] = [
+      { channelId: { in: visibleChannelIds.filter((id) => !floors.has(id)) } },
+      ...Array.from(floors, ([channelId, since]) => ({ channelId, createdAt: { gte: since } })),
+    ]
 
     const messages = await this.prisma.message.findMany({
       where: {
         teamId: data.teamId,
         deletedAt: null,
         content: { contains: query, mode: 'insensitive' },
-        channelId: { in: visibleChannelIds },
+        AND: [{ OR: channelScope }],
         ...(blockedUserIds.length > 0 && {
           // NULL senderId (SYSTEM messages) must not be excluded by the block filter
           OR: [{ senderId: null }, { senderId: { notIn: blockedUserIds } }],
@@ -963,7 +970,15 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect, On
       where: {
         // Every message of the channel, whatever team it was stored under.
         channelId: data.channelId,
-        ...(data.cursor ? { createdAt: { lt: new Date(data.cursor) } } : {}),
+        // Hand-added members see history from when they were added.
+        ...(data.cursor || access.historyFrom
+          ? {
+              createdAt: {
+                ...(data.cursor ? { lt: new Date(data.cursor) } : {}),
+                ...(access.historyFrom ? { gte: access.historyFrom } : {}),
+              },
+            }
+          : {}),
         ...(blockedUserIds.length > 0 && {
           // NULL senderId (SYSTEM messages) must not be excluded by the block filter
           OR: [{ senderId: null }, { senderId: { notIn: blockedUserIds } }],

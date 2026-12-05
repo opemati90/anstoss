@@ -13,8 +13,19 @@ export function routeKindFor(item: Pick<InboxItem, 'type'>): ConversationKind {
   return item.type === 'DM' ? 'dm' : 'channel'
 }
 
-/** Names the server gives preset chats; anything else was chosen by the club. */
-const SEEDED_NAMES = new Set(['Team', 'Announcements', 'Coaches', 'Parents', 'Club news', 'Staff room'])
+/** Names the server gives each preset chat; anything else was chosen by the club. */
+const SEEDED_NAMES: Record<string, string[]> = {
+  TEAM: ['Team'],
+  ANNOUNCEMENTS: ['Announcements'],
+  COACHES: ['Coaches', 'Staff room'],
+  PARENTS: ['Parents'],
+  CLUB_NEWS: ['Club news'],
+}
+
+/** Whether a preset chat still carries the name the server gave it. */
+export function hasSeededName(kind: string, name: string | null | undefined): boolean {
+  return !name || (SEEDED_NAMES[kind] ?? []).includes(name)
+}
 
 /**
  * The name people see for a conversation. Default channels are named by
@@ -27,7 +38,7 @@ export function conversationTitle(
 ): string {
   if (item.type === 'DM') return item.title || t('chatHub.unknownPerson')
   // A preset chat the club renamed keeps its new name.
-  if (item.kind !== 'CUSTOM' && item.title && !SEEDED_NAMES.has(item.title)) return item.title
+  if (item.kind !== 'CUSTOM' && item.title && !hasSeededName(item.kind, item.title)) return item.title
   switch (item.kind) {
     case 'TEAM':
       return t('chatHub.kind.team')

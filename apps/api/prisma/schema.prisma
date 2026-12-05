@@ -1312,6 +1312,8 @@ model ChannelMember {
   // Added to a preset chat by hand (e.g. a player in the coaches chat). Grants
   // access on top of the role-derived audience; never set on CUSTOM groups.
   granted    Boolean   @default(false)
+  // Removed or suspended by a club admin: only an admin can bring them back.
+  adminLocked Boolean  @default(false)
   createdAt  DateTime  @default(now())
   channel    Channel   @relation(fields: [channelId], references: [id], onDelete: Cascade)
   user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)

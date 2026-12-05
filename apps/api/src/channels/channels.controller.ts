@@ -232,6 +232,17 @@ export class ChannelsController {
   // routes were removed. They skipped the group eligibility and safeguarding
   // rules; clients use clubs/:clubId/channels/:channelId/members.
 
+  /** The team's announcements chat, created on first use. */
+  @Post('teams/:teamId/channels/announcements')
+  @HttpCode(200)
+  @RateLimit('write')
+  async ensureAnnouncements(
+    @CurrentUser() user: { id: string },
+    @Param('teamId') teamId: string,
+  ) {
+    return this.channelsService.ensureAnnouncementsChannel(user.id, teamId)
+  }
+
   @Post('teams/:teamId/channels/provision')
   async provision(
     @CurrentUser() user: { id: string },

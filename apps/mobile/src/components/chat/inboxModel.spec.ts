@@ -45,9 +45,13 @@ function item(overrides: Partial<InboxItem> = {}): InboxItem {
 describe('inboxModel', () => {
   it('names default channels by kind and keeps custom/DM names', () => {
     expect(conversationTitle(item({ kind: 'TEAM' }), t)).toBe('chatHub.kind.team')
-    expect(conversationTitle(item({ kind: 'ANNOUNCEMENTS' }), t)).toBe('chatHub.kind.announcements')
-    expect(conversationTitle(item({ kind: 'COACHES' }), t)).toBe('chatHub.kind.coaches')
-    expect(conversationTitle(item({ kind: 'COACHES', teamId: null }), t)).toBe('chatHub.kind.board')
+    expect(conversationTitle(item({ kind: 'ANNOUNCEMENTS', title: 'Announcements' }), t)).toBe('chatHub.kind.announcements')
+    expect(conversationTitle(item({ kind: 'COACHES', title: 'Coaches' }), t)).toBe('chatHub.kind.coaches')
+    expect(conversationTitle(item({ kind: 'COACHES', teamId: null, title: 'Staff room' }), t)).toBe('chatHub.kind.board')
+    // A preset chat the club renamed shows the new name, even another kind's default.
+    expect(conversationTitle(item({ kind: 'TEAM', title: 'Erste Herren' }), t)).toBe('Erste Herren')
+    expect(conversationTitle(item({ kind: 'TEAM', title: 'Coaches' }), t)).toBe('Coaches')
+    expect(conversationTitle(item({ kind: 'COACHES', title: 'Staff room' }), t)).toBe('chatHub.kind.coaches')
     expect(conversationTitle(item({ kind: 'CUSTOM', title: 'Fahrgemeinschaft' }), t)).toBe('Fahrgemeinschaft')
     expect(conversationTitle(item({ type: 'DM', kind: 'DM', title: 'Tim Weber' }), t)).toBe('Tim Weber')
   })

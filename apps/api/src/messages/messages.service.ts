@@ -56,7 +56,12 @@ export class MessagesService {
     if (!access.canRead) return null
 
     return this.prisma.message.findFirst({
-      where: { channelId, isPinned: true, deletedAt: null },
+      where: {
+        channelId,
+        isPinned: true,
+        deletedAt: null,
+        ...(access.historyFrom ? { createdAt: { gte: access.historyFrom } } : {}),
+      },
       include: {
         sender: {
           select: { id: true, name: true },

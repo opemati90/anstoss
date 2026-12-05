@@ -353,13 +353,9 @@ describe('ChannelsService mute', () => {
 })
 
 describe('ChannelsService channel-scoped membership', () => {
-  it('lets the people who run a default channel remove someone, who then stays out', async () => {
-    const { service, prisma } = makeService({ channel: TEAM })
-    ;(prisma as unknown as { auditLog: { create: jest.Mock } }).auditLog = { create: jest.fn() }
-    await expect(service.removeChannelMember('u-1', 'club-1', 'ch-team', 'u-2')).resolves.toEqual({ removed: true })
-    expect(prisma.channelMember.upsert).toHaveBeenCalledWith(
-      expect.objectContaining({ update: { removed: true, granted: false } }),
-    )
+  it('does not let a club-wide coach role alone remove people from a team chat', async () => {
+    const { service } = makeService({ channel: TEAM })
+    await expect(service.removeChannelMember('u-1', 'club-1', 'ch-team', 'u-2')).rejects.toBeInstanceOf(ForbiddenException)
   })
 
   it('lets a member leave a CUSTOM group', async () => {
