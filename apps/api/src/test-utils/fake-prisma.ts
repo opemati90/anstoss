@@ -311,6 +311,10 @@ export const CHAT_FAKE_SCHEMA: FakeSchema = {
     player: { kind: 'one', model: 'user', from: 'playerUserId' },
   },
   parentalConsent: {},
+  freeAgentProfile: {},
+  trialInvite: {
+    freeAgentProfile: { kind: 'one', model: 'freeAgentProfile', from: 'freeAgentProfileId' },
+  },
   channel: {
     members: { kind: 'many', model: 'channelMember', to: 'channelId' },
     messages: { kind: 'many', model: 'message', to: 'channelId' },

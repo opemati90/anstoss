@@ -25,6 +25,9 @@ function setup(visibility = 'COACHES_ONLY', kind = 'COACHES') {
       .map((userId) => ({ id: userId, userId, teamId: 'team', clubId: 'club', role: PEOPLE[userId].team, status: 'ACTIVE', loanEndDate: null })),
     channelMember: [],
     message: [],
+    freeAgentProfile: [],
+    trialInvite: [],
+    guardianRelationship: [],
   })
   const teams = {
     assertReadableAccess: jest.fn(async (id: string) => {
@@ -96,13 +99,24 @@ describe('Editable preset chats', () => {
     expect(prisma.rows('channel').filter((row) => row.slug === 'coaches')).toHaveLength(1)
   })
 
-  it('leaves transfer-market trialists out of a team chat’s readers', async () => {
+  it('leaves transfer-market trialists out of a team chat’s readers, even club members', async () => {
     const { service, prisma } = setup('MEMBERS', 'TEAM')
     prisma.rows('user').push({ id: 'trialist', name: 'trialist', dateOfBirth: new Date('1995-01-01'), deletedAt: null })
+    prisma.rows('membership').push({ id: 'trialist', userId: 'trialist', clubId: 'club', role: 'MEMBER', operationalRoles: [] })
     prisma.rows('teamAccess').push({ id: 'trialist', userId: 'trialist', teamId: 'team', clubId: 'club', role: 'PLAYER', phase: 'TRIAL', status: 'ACTIVE', loanEndDate: null })
+    prisma.rows('freeAgentProfile').push({ id: 'fa-1', userId: 'trialist' })
+    prisma.rows('trialInvite').push({ id: 'ti-1', teamId: 'team', status: 'ACCEPTED', freeAgentProfileId: 'fa-1' })
     const readers = await service.listReadersForChannel('chat')
     expect(readers).toContain('player')
     expect(readers).not.toContain('trialist')
+  })
+
+  it('keeps a club member on a join trial among the readers, like the access check', async () => {
+    const { service, prisma } = setup('MEMBERS', 'TEAM')
+    prisma.rows('user').push({ id: 'joiner', name: 'joiner', dateOfBirth: new Date('1995-01-01'), deletedAt: null })
+    prisma.rows('membership').push({ id: 'joiner', userId: 'joiner', clubId: 'club', role: 'MEMBER', operationalRoles: [] })
+    prisma.rows('teamAccess').push({ id: 'joiner', userId: 'joiner', teamId: 'team', clubId: 'club', role: 'PLAYER', phase: 'TRIAL', status: 'ACTIVE', loanEndDate: null })
+    expect(await service.listReadersForChannel('chat')).toContain('joiner')
   })
 
   it('never lets a coach remove the club owner', async () => {

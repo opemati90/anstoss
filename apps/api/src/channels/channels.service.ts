@@ -25,6 +25,7 @@ import { activeTeamAccessWhere } from '../teams/active-team-access'
 import { isYouthTeam } from './youth-team'
 import { evaluateGroupSafeguarding, isKnownAdult } from './group-safeguarding'
 import { CHAT_MEDIA_PAGE, chatMediaWhere, toChatMediaItems } from './chat-media'
+import { TRIAL_ACCESS_STATUSES } from '../marketplace/trial-access'
 
 type AccessCtx = {
   membership?: { role: string } | null
@@ -418,7 +419,7 @@ export class ChannelsService {
       this.prisma.membership.findFirst({ where: { userId, clubId }, select: { role: true } }),
       this.prisma.teamAccess.findMany({
         where: { userId, clubId, ...activeTeamAccessWhere() },
-        select: { teamId: true, role: true },
+        select: { teamId: true, role: true, phase: true },
       }),
       this.prisma.guardianRelationship.findMany({
         where: { parentUserId: userId, clubId, teamId: { not: null } },
@@ -446,8 +447,17 @@ export class ChannelsService {
       )
       .map((r) => r.teamId as string)
 
+    // A transfer-market trial alone does not open a team's chats.
+    const trialOnlyTeams = Array.from(new Set((teamRows ?? []).map((row) => row.teamId))).filter((teamId) =>
+      (teamRows ?? []).filter((row) => row.teamId === teamId).every((row) => row.phase === 'TRIAL'))
+    const wechselTeams = new Set(trialOnlyTeams.length
+      ? ((await this.prisma.trialInvite.findMany({
+          where: { teamId: { in: trialOnlyTeams }, status: { in: TRIAL_ACCESS_STATUSES }, freeAgentProfile: { userId } },
+          select: { teamId: true },
+        })) ?? []).map((row) => row.teamId)
+      : [])
     const accessByTeam = new Map<string, Array<{ role: string }>>()
-    for (const row of teamRows ?? []) {
+    for (const row of (teamRows ?? []).filter((r) => !wechselTeams.has(r.teamId))) {
       const list = accessByTeam.get(row.teamId) ?? []
       list.push({ role: row.role as string })
       accessByTeam.set(row.teamId, list)
@@ -1125,6 +1135,58 @@ export class ChannelsService {
     if (change.suspend) inactive.add(change.suspend)
     await this.assertGroupSafeguarding(clubId, channel.teamId, Array.from(readers),
       change.without || change.suspend ? 'GROUP_REMOVE_BREAKS_SAFEGUARD' : undefined, tx, inactive)
+  }
+
+  /**
+   * Who among `userIds` can open this team's chats, in bulk, by the same rule
+   * as TeamsService.assertReadableAccess: full team access; a member trial
+   * (club member, no transfer-market invite); a club manager; or a guardian
+   * whose linked child is on the team. A transfer-market trial alone never
+   * opens team chats.
+   */
+  private async teamReadableIds(clubId: string, teamId: string, userIds: string[]): Promise<Set<string>> {
+    const ids = Array.from(new Set(userIds))
+    if (ids.length === 0) return new Set()
+    const [access, memberships, invites, guardians] = await Promise.all([
+      this.prisma.teamAccess.findMany({
+        where: { teamId, userId: { in: ids }, ...activeTeamAccessWhere() },
+        select: { userId: true, phase: true },
+      }),
+      this.prisma.membership.findMany({
+        where: { clubId, userId: { in: ids } },
+        select: { userId: true, role: true },
+      }),
+      this.prisma.trialInvite.findMany({
+        where: { teamId, status: { in: TRIAL_ACCESS_STATUSES }, freeAgentProfile: { userId: { in: ids } } },
+        select: { freeAgentProfile: { select: { userId: true } } },
+      }),
+      this.prisma.guardianRelationship.findMany({
+        where: { clubId, teamId, parentUserId: { in: ids } },
+        select: { parentUserId: true, playerUserId: true },
+      }),
+    ])
+    const member = new Map((memberships ?? []).map((row) => [row.userId, row.role as string]))
+    const wechsel = new Set((invites ?? []).map((row) => row.freeAgentProfile?.userId).filter(Boolean) as string[])
+    const out = new Set<string>()
+    for (const row of access ?? []) {
+      if (row.phase !== 'TRIAL') out.add(row.userId)
+      else if (member.has(row.userId) && !wechsel.has(row.userId)) out.add(row.userId)
+    }
+    for (const [userId, role] of member) {
+      if (['OWNER', 'ADMIN', 'COACH'].includes(role)) out.add(userId)
+    }
+    const childIds = Array.from(new Set((guardians ?? [])
+      .map((row) => row.playerUserId).filter((id): id is string => Boolean(id))))
+    const childrenOn = new Set(childIds.length
+      ? ((await this.prisma.teamAccess.findMany({
+          where: { teamId, userId: { in: childIds }, phase: { not: 'TRIAL' }, ...activeTeamAccessWhere() },
+          select: { userId: true },
+        })) ?? []).map((row) => row.userId)
+      : [])
+    for (const row of guardians ?? []) {
+      if (!row.playerUserId || childrenOn.has(row.playerUserId)) out.add(row.parentUserId)
+    }
+    return out
   }
 
   /** Whether a manager context (reloaded under the member lock) runs this chat. */
@@ -2362,37 +2424,9 @@ export class ChannelsService {
     })
     let eligible = (stillMembers ?? []).map((row) => row.userId)
     if (channel.teamId && eligible.length > 0) {
-      // A grant on a team chat lapses with the team: club managers, people
-      // with active access to the team, or guardians linked to it.
-      const [onTeam, guardians] = await Promise.all([
-        this.prisma.teamAccess.findMany({
-          where: { teamId: channel.teamId, userId: { in: eligible }, ...activeTeamAccessWhere() },
-          select: { userId: true },
-        }),
-        this.prisma.guardianRelationship.findMany({
-          where: { clubId: channel.clubId, teamId: channel.teamId, parentUserId: { in: eligible } },
-          select: { parentUserId: true, playerUserId: true },
-        }),
-      ])
-      // A guardian counts only while a linked child is still on the team.
-      const childIds = Array.from(new Set((guardians ?? [])
-        .map((row) => row.playerUserId).filter((id): id is string => Boolean(id))))
-      const childrenOnTeam = new Set(childIds.length
-        ? ((await this.prisma.teamAccess.findMany({
-            where: { teamId: channel.teamId, userId: { in: childIds }, ...activeTeamAccessWhere() },
-            select: { userId: true },
-          })) ?? []).map((row) => row.userId)
-        : [])
-      const managers = new Set((stillMembers ?? [])
-        .filter((row) => ['OWNER', 'ADMIN', 'COACH'].includes(row.role as string))
-        .map((row) => row.userId))
-      const team = new Set([
-        ...(onTeam ?? []).map((row) => row.userId),
-        ...(guardians ?? [])
-          .filter((row) => !row.playerUserId || childrenOnTeam.has(row.playerUserId))
-          .map((row) => row.parentUserId),
-      ])
-      eligible = eligible.filter((id) => managers.has(id) || team.has(id))
+      // A grant on a team chat lapses once the person can no longer open the team.
+      const readable = await this.teamReadableIds(channel.clubId, channel.teamId, eligible)
+      eligible = eligible.filter((id) => readable.has(id))
     }
     return [...roleReaders, ...eligible]
   }
@@ -2411,7 +2445,10 @@ export class ChannelsService {
         where: { channelId: channel.id },
         select: { userId: true },
       })
-      return Array.from(new Set(members.map((m) => m.userId)))
+      const ids = Array.from(new Set(members.map((m) => m.userId)))
+      if (!channel.teamId || ids.length === 0) return ids
+      const readable = await this.teamReadableIds(channel.clubId, channel.teamId, ids)
+      return ids.filter((id) => readable.has(id))
     }
 
     const visibility = channel.visibility as ChannelVisibility
@@ -2435,12 +2472,17 @@ export class ChannelsService {
           where: { clubId: channel.clubId },
           select: { userId: true, role: true },
         })
-    // Trial access (a Wechsel or member trial) does not open a team's chats
-    // for push previews; a club chat needs club membership.
-    const fullAccess = new Set(teamMembers.filter((m) => m.phase !== 'TRIAL').map((m) => m.userId))
-    const userIds = channel.teamId
-      ? Array.from(fullAccess)
-      : Array.from(new Set(clubMemberships.map((m) => m.userId)))
+    // Only people who can open the chat: for a team chat by the team-access
+    // rule (a transfer-market trial does not open it), for a club chat club
+    // members.
+    let userIds: string[]
+    if (channel.teamId) {
+      const holders = Array.from(new Set(teamMembers.map((m) => m.userId)))
+      const readable = await this.teamReadableIds(channel.clubId, channel.teamId, holders)
+      userIds = holders.filter((id) => readable.has(id))
+    } else {
+      userIds = Array.from(new Set(clubMemberships.map((m) => m.userId)))
+    }
     if (userIds.length === 0) return []
 
     if (visibility === 'MEMBERS') {

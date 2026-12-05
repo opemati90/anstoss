@@ -40,7 +40,7 @@ function makeService(
     },
     teamAccess: {
       findMany: jest.fn().mockImplementation((query) => {
-        if (query?.where?.userId) return Promise.resolve(access.activeTeamAccess)
+        if (typeof query?.where?.userId === 'string') return Promise.resolve(access.activeTeamAccess)
         return Promise.resolve(
           rosterAccess.map((r) => ({
             userId: r.userId,
@@ -51,6 +51,8 @@ function makeService(
       }),
       findFirst: jest.fn().mockResolvedValue({ id: 'ta-1' }),
     },
+    trialInvite: { findMany: jest.fn().mockResolvedValue([]) },
+    guardianRelationship: { findMany: jest.fn().mockResolvedValue([]) },
     membership: {
       findMany: jest.fn().mockResolvedValue(overrides.memberships ?? []),
       findFirst: jest.fn().mockResolvedValue(access.membership ?? null),
@@ -169,6 +171,8 @@ describe('ChannelsService CUSTOM access control', () => {
   it('listChannelReaderIds returns only the ChannelMember set for CUSTOM', async () => {
     const { service } = makeService({
       channel: CUSTOM,
+      // Group members are on the team (readers must still open the team).
+      roster: [{ userId: 'u-2', role: 'PLAYER' }, { userId: 'u-3', role: 'PLAYER' }],
       channelMembers: [{ userId: 'u-2' }, { userId: 'u-3' }],
     })
     const readers = await service.listChannelReaderIds('team-1', 'ch-1')
@@ -326,6 +330,7 @@ describe('ChannelsService mute', () => {
   it('drops readers with an active mute from push fan-out', async () => {
     const { service, prisma } = makeService({
       channel: CUSTOM,
+      roster: ['u-2', 'u-3', 'u-4'].map((userId) => ({ userId, role: 'PLAYER' })),
       channelMembers: [{ userId: 'u-2' }, { userId: 'u-3' }, { userId: 'u-4' }],
     })
     prisma.channelMember.findMany.mockImplementation((query: any) => {
