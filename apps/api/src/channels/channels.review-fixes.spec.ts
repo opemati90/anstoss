@@ -258,7 +258,7 @@ describe('H4 provisioning', () => {
     const { service, prisma } = build()
     await service.ensureTeamChannels(CLUB, TEAM, 'U13')
     const writes = () => prisma.calls.filter((c) => c.model === 'channel' && ['create', 'update', 'upsert'].includes(c.op)).length
-    expect(writes()).toBe(3) // TEAM, COACHES, PARENTS
+    expect(writes()).toBe(2) // TEAM, COACHES
     const reads = prisma.calls.length
     await service.ensureTeamChannels(CLUB, TEAM, 'U13')
     expect(prisma.calls.length).toBe(reads)
@@ -266,12 +266,12 @@ describe('H4 provisioning', () => {
     // A fresh process sees correct rows and writes nothing.
     const fresh = new ChannelsService(prisma as never, teamsServiceFor(prisma) as never, { emit: jest.fn() } as never)
     await fresh.ensureTeamChannels(CLUB, TEAM, 'U13')
-    expect(writes()).toBe(3)
+    expect(writes()).toBe(2)
   })
 
-  it('seeds the Eltern channel for youth teams only', async () => {
+  it('starts every team, youth or adult, with just Team and Coaches', async () => {
     const { service, prisma } = build()
-    await service.ensureTeamChannels(CLUB, OTHER_TEAM, 'Herren')
+    await service.ensureTeamChannels(CLUB, OTHER_TEAM, 'U11')
     expect(prisma.rows('channel').map((c) => c.slug).sort()).toEqual(['coaches', 'team'])
   })
 

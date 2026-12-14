@@ -96,15 +96,14 @@ type ChannelSeed = {
 }
 
 /**
- * A new team starts with two chats: the team and its coaches (plus parents for
- * youth teams). Everything else is up to the club: any chat can be renamed,
- * deleted, and people added or removed. Existing rows are never re-created or
- * reset, so a chat a club deleted or reshaped stays that way.
+ * A new team starts with two chats: the team and its coaches. Everything else
+ * (parents, announcements, groups) is up to the club: any chat can be
+ * renamed, deleted, and people added or removed. Existing rows are never
+ * re-created or reset, so a chat a club deleted or reshaped stays that way.
  */
 const TEAM_CHANNEL_SEEDS: ChannelSeed[] = [
   { slug: 'team', kind: 'TEAM', name: 'Team', visibility: 'MEMBERS' },
   { slug: 'coaches', kind: 'COACHES', name: 'Coaches', visibility: 'COACHES_ONLY' },
-  { slug: 'parents', kind: 'PARENTS', name: 'Parents', visibility: 'PARENTS_ONLY' },
 ]
 
 /** No club-wide chats by default; clubs create the ones they want. */
@@ -1698,7 +1697,11 @@ export class ChannelsService {
         orderBy: { createdAt: 'asc' },
       })
       if (existing && !existing.archivedAt) return { id: existing.id }
-      if (existing) throw new BadRequestException('The announcements chat was deleted')
+      if (existing) {
+        // Posting an announcement brings the announcements chat back.
+        await tx.channel.update({ where: { id: existing.id }, data: { archivedAt: null } })
+        return { id: existing.id }
+      }
       return tx.channel.create({
         data: {
           clubId,
