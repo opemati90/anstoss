@@ -15,12 +15,26 @@ const handler = {
 }
 
 describe('TenantInterceptor', () => {
-  const prisma = { team: { findUnique: jest.fn(async ({ where }: { where: { id: string } }) => (where.id === 'team-1' ? { clubId: 'club-1' } : null)) } }
+  const prisma = {
+    team: { findUnique: jest.fn(async ({ where }: { where: { id: string } }) => (where.id === 'team-1' ? { clubId: 'club-1' } : null)) },
+    message: { findUnique: jest.fn(async () => ({ clubId: 'club-2' })) },
+    poll: { findUnique: jest.fn(async () => ({ message: { clubId: 'club-3' } })) },
+    importedFixture: { findUnique: jest.fn(async () => ({ clubId: 'club-4' })) },
+  }
 
   it('takes the club from a team-only route (polls, line-ups, duties)', async () => {
     const interceptor = new TenantInterceptor(prisma as never)
     const seen = await lastValueFrom(interceptor.intercept(ctx({ user: { id: 'u1' }, params: { teamId: 'team-1' } }), handler as never))
     expect(seen).toBe('club-1')
+  })
+
+  it('takes the club from a message, poll or fixture route (edit, delete, vote)', async () => {
+    const interceptor = new TenantInterceptor(prisma as never)
+    const run = (params: Record<string, string>) =>
+      lastValueFrom(interceptor.intercept(ctx({ user: { id: 'u1' }, params }), handler as never))
+    expect(await run({ messageId: 'm1' })).toBe('club-2')
+    expect(await run({ pollId: 'p1' })).toBe('club-3')
+    expect(await run({ fixtureId: 'f1' })).toBe('club-4')
   })
 
   it('prefers an explicit club from the route', async () => {
