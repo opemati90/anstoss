@@ -1,14 +1,12 @@
 import { Injectable, NotFoundException } from '@nestjs/common'
 import type { ClubPublicSummary, PublicInvitePayload } from '@anstoss/shared'
 import { InvitesService } from '../invites/invites.service'
-import { FussballService } from '../integrations/fussball.service'
 import { PrismaService } from '../prisma/prisma.service'
 
 @Injectable()
 export class PublicService {
   constructor(
     private readonly invitesService: InvitesService,
-    private readonly fussballService: FussballService,
     private readonly prisma: PrismaService,
   ) {}
 
@@ -214,7 +212,18 @@ export class PublicService {
     }
   }
 
+  /** No external fixture source any more: the summary is empty. */
   async getClubSummary(clubId: string): Promise<ClubPublicSummary> {
-    return this.fussballService.getClubSummary(clubId)
+    return {
+      clubId,
+      teamId: null,
+      linkedTeam: null,
+      nextMatch: null,
+      lastResult: null,
+      table: [],
+      formStreak: [],
+      updatedAt: null,
+      widgetUrl: null,
+    }
   }
 }

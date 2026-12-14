@@ -23,7 +23,6 @@ describe('PublicService.getClubBySlug', () => {
 
     const svc = new PublicService(
       {} as never,
-      {} as never,
       prisma as never,
     )
 
@@ -68,7 +67,6 @@ describe('PublicService.getClubBySlug', () => {
     }
 
     const svc = new PublicService(
-      {} as never,
       {} as never,
       prisma as never,
     )
@@ -128,7 +126,6 @@ describe('PublicService.getClubBySlug', () => {
 
     const svc = new PublicService(
       {} as never,
-      {} as never,
       prisma as never,
     )
 
@@ -157,7 +154,7 @@ describe('PublicService.getClubBySlug', () => {
       club: { findUnique: jest.fn().mockResolvedValue(null) },
       clubDirectoryEntry: { findUnique: jest.fn().mockResolvedValue(null) },
     }
-    const svc = new PublicService({} as never, {} as never, prisma as never)
+    const svc = new PublicService({} as never, prisma as never)
 
     await expect(svc.getClubBySlug('nope')).rejects.toBeInstanceOf(NotFoundException)
   })

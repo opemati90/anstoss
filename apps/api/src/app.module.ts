@@ -22,7 +22,6 @@ import { BillingModule } from './billing/billing.module'
 import { ContributionsModule } from './contributions/contributions.module'
 import { AuditModule } from './audit/audit.module'
 import { TeamsModule } from './teams/teams.module'
-import { IntegrationsModule } from './integrations/integrations.module'
 import { NotificationsModule } from './notifications/notifications.module'
 import { InboxModule } from './inbox/inbox.module'
 import { ConsentModule } from './consent/consent.module'
@@ -74,7 +73,6 @@ import { SupportModule } from './support/support.module'
     ContributionsModule,
     AuditModule,
     TeamsModule,
-    IntegrationsModule,
     NotificationsModule,
     InboxModule,
     ConsentModule,

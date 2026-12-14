@@ -7,7 +7,7 @@ import {
   mapTableRows,
   parseApiFussballKickoff,
   parseFussballTeamPage,
-} from './fussball.utils'
+} from './fixture-perspective'
 
 describe('fussball utils', () => {
   it('extracts a team id from a team url', () => {

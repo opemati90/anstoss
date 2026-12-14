@@ -29,7 +29,7 @@ import type {
   OpenClubDisputeInput,
   ResolveClubDisputeInput,
 } from '@anstoss/shared'
-import { createHash, createHmac, randomInt, randomUUID } from 'node:crypto'
+import { createHmac, randomInt, randomUUID } from 'node:crypto'
 import { AuditService } from '../audit/audit.service'
 import { ClubEntitlementsService, paidPlansEnabled } from '../billing/club-entitlements.service'
 import { ChannelsService } from '../channels/channels.service'
@@ -577,19 +577,6 @@ export class ClubActivationService {
             claim.claimantUserId,
             claim.requestedTeamRoles,
           )
-          if (claim.externalTeamUrl) {
-            await tx.externalTeamLink.create({
-              data: {
-                clubId: club.id,
-                teamId: createdTeam.id,
-                provider: 'FUSSBALL_PUBLIC_PAGE',
-                externalTeamId: createHash('sha256').update(claim.externalTeamUrl).digest('hex'),
-                externalUrl: claim.externalTeamUrl,
-                label: claim.teamName!,
-                status: 'NEEDS_REVIEW',
-              },
-            })
-          }
           return createdTeam
         },
       )

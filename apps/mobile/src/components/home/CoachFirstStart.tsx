@@ -1,9 +1,6 @@
-import { isFeatureEnabled } from '../../utils/featureFlags'
-import { useEffect, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { router } from 'expo-router'
 import { useTranslation } from 'react-i18next'
-import { api } from '../../api/client'
 import { useAuth } from '../../context/AuthContext'
 import { useClubColors } from '../../context/ClubThemeContext'
 import { Icon, PressableScale, Text } from '../ui'
@@ -24,25 +21,10 @@ type Step = {
  * that move the team out of WhatsApp. Each open step links to the flow that
  * completes it; done steps are struck through.
  */
-export function CoachFirstStart({ teamId, hasEvents = false }: { teamId: string; hasEvents?: boolean }) {
+export function CoachFirstStart({ hasEvents = false }: { teamId: string; hasEvents?: boolean }) {
   const c = useClubColors()
   const { t } = useTranslation()
   const { activeClub } = useAuth()
-  const [fussballLinked, setFussballLinked] = useState(false)
-
-  useEffect(() => {
-    if (!isFeatureEnabled('anstoss.officialFixtures')) return
-    let alive = true
-    api<unknown[]>(`/integrations/fussball/team-links?teamId=${teamId}`)
-      .then((links) => {
-        if (alive) setFussballLinked(Array.isArray(links) && links.length > 0)
-      })
-      .catch(() => undefined)
-    return () => {
-      alive = false
-    }
-  }, [teamId])
-
   const steps: Step[] = [
     {
       key: 'club',
@@ -64,13 +46,6 @@ export function CoachFirstStart({ teamId, hasEvents = false }: { teamId: string;
       done: hasEvents,
       route: '/create-event',
     },
-    ...(isFeatureEnabled('anstoss.officialFixtures') ? [{
-      key: 'fussball',
-      title: t('homeHub.firstStart.fussball', { defaultValue: 'Connect fussball.de' }),
-      detail: t('homeHub.firstStart.fussballBody', { defaultValue: 'Fixtures and table automatically' }),
-      done: fussballLinked,
-      route: '/fussball-link',
-    }] : []),
   ]
   const doneCount = steps.filter((step) => step.done).length
 

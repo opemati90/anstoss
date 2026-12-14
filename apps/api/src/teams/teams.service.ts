@@ -46,7 +46,7 @@ import {
   type ClubAggregateStats,
 } from '@anstoss/shared'
 import { buildClubPermissionMap } from '@anstoss/shared'
-import { inferLinkedTeamPerspective } from '../integrations/fussball.utils'
+import { inferLinkedTeamPerspective } from './fixture-perspective'
 import { lockPlayerTeamAccess, reconcileGuardianTeamAccess } from './guardian-team-access'
 import { ClubEntitlementsService } from '../billing/club-entitlements.service'
 // ── Wechselbörse review fixes (H1/L2): trial-scoped reads + roster decisions.

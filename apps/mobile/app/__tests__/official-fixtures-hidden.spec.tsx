@@ -23,8 +23,6 @@ jest.mock('../../src/components/match/RecordedMatchLive', () => ({
 
 import TeamSpiele from '../team-spiele'
 import LeagueTable from '../league-table'
-import FussballLink from '../fussball-link'
-import OfficialPage from '../official-team-page'
 import MatchDetail from '../match-detail'
 import MatchLive from '../match-live'
 import PhotoWall from '../photo-wall'
@@ -38,8 +36,6 @@ beforeEach(() => {
 it.each([
   ['fixtures', TeamSpiele],
   ['league table', LeagueTable],
-  ['provider setup', FussballLink],
-  ['provider webview', OfficialPage],
   ['imported match', MatchDetail],
   ['imported live match', MatchLive],
   ['fixture photos', PhotoWall],

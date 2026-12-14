@@ -86,7 +86,11 @@ for (const language of i18n.langs) {
 i18n.choose('en')
 assert.match(i18n.t().lang_b, /Automatic chat translation is currently unavailable\./)
 assert.ok(!i18n.t().club_feats.some((feature) => /translation|stand-in/i.test(feature)))
-assert.match(i18n.t().faq[0][1], /not|manual|disabled/i)
+// Anstoss has nothing to do with fussball.de any more: no mention anywhere.
+assert.ok(!/fussball\.de|dfbnet/i.test(JSON.stringify(i18n.t())), 'No fussball.de wording in translations')
+for (const page of ['index.html', 'signup.html', 'legal.html', 'account-deletion.html', 'join.html']) {
+  assert.ok(!/fussball\.de|dfbnet/i.test(read(page)), `${page} mentions fussball.de`)
+}
 assert.match(i18n.t().signup.email, /personal email/)
 const signup = read('signup.html')
 assert.ok(!signup.includes('<form'), 'Signup must not pretend a mailto pilot form registers a club')

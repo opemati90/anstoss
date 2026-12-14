@@ -473,7 +473,14 @@ export class ChannelsService {
       list.push({ role: row.role as string })
       accessByTeam.set(row.teamId, list)
     }
-    const teamIds = Array.from(new Set([...accessByTeam.keys(), ...guardianTeamIds, ...standInTeamIds]))
+    // Club owners and admins run every team, roster row or not: list them all.
+    const clubAdmin = membership.role === 'OWNER' || membership.role === 'ADMIN'
+    const allClubTeamIds = clubAdmin
+      ? ((await this.prisma.team.findMany({ where: { clubId }, select: { id: true } })) ?? []).map((t) => t.id)
+      : []
+    const teamIds = Array.from(new Set([
+      ...accessByTeam.keys(), ...guardianTeamIds, ...standInTeamIds, ...allClubTeamIds,
+    ]))
     const clubManager = ['OWNER', 'ADMIN', 'COACH'].includes(membership.role as string)
     const readableTeam = (teamId: string) => teamIds.includes(teamId) || clubManager
 

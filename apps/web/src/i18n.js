@@ -107,7 +107,7 @@
       faq: [
         [
           'Brauchen wir externe Spielplandaten?',
-          'Nein. Lege Training und Spiele direkt an. Ein automatischer Import von FUSSBALL.DE ist im MVP nicht verfügbar.',
+          'Nein. Lege Trainings und Spiele direkt in Anstoss an. Alles bleibt an einem Ort.',
         ],
         [
           'Wer sieht welche Daten?',
@@ -259,7 +259,7 @@
       faq: [
         [
           'Do we need external fixture data?',
-          'No. Create training sessions and matches directly. Automatic FUSSBALL.DE imports are not available in the MVP.',
+          'No. Create training sessions and matches directly in Anstoss. Everything stays in one place.',
         ],
         [
           'Who sees which data?',
@@ -414,7 +414,7 @@
       faq: [
         [
           'Harici fikstür verisine ihtiyacımız var mı?',
-          'Hayır. Antrenman ve maçları doğrudan oluşturun. MVP sürümünde otomatik FUSSBALL.DE aktarımı yoktur.',
+          'Hayır. Antrenman ve maçları doğrudan Anstoss’ta oluşturun. Her şey tek bir yerde kalır.',
         ],
         [
           'Kim hangi verileri görür?',
@@ -566,7 +566,7 @@
       faq: [
         [
           '¿Necesitamos datos externos de calendario?',
-          'No. Crea entrenamientos y partidos directamente. El MVP no incluye importación automática de FUSSBALL.DE.',
+          'No. Crea entrenamientos y partidos directamente en Anstoss. Todo queda en un solo lugar.',
         ],
         [
           '¿Quién ve qué datos?',
@@ -722,7 +722,7 @@
       faq: [
         [
           'Faut-il des données de calendrier externes ?',
-          'Non. Créez directement les entraînements et les matchs. L’import automatique FUSSBALL.DE n’est pas disponible dans le MVP.',
+          'Non. Créez les entraînements et les matchs directement dans Anstoss. Tout reste au même endroit.',
         ],
         [
           'Qui voit quelles données ?',
@@ -875,7 +875,7 @@
       faq: [
         [
           'Precisamos de dados de calendário externos?',
-          'Não. Cria treinos e jogos diretamente. O MVP não inclui importação automática do FUSSBALL.DE.',
+          'Não. Cria treinos e jogos diretamente no Anstoss. Fica tudo num só lugar.',
         ],
         [
           'Quem vê que dados?',
@@ -1028,7 +1028,7 @@
       faq: [
         [
           'هل نحتاج إلى بيانات جدول مباريات خارجية؟',
-          'لا. أنشئ التدريبات والمباريات مباشرة. الاستيراد التلقائي من FUSSBALL.DE غير متاح في الإصدار الأول.',
+          'لا. أنشئ التدريبات والمباريات مباشرة في Anstoss. يبقى كل شيء في مكان واحد.',
         ],
         [
           'من يرى أي بيانات؟',

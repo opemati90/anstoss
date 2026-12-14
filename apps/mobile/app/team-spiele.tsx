@@ -34,7 +34,6 @@ import {
   SPACING_XXS,
 } from '../src/theme/tokens'
 import { isOwnTableRow, ownTeamNameOf, splitFixtures } from '../src/components/squad/fixtureSide'
-import { resolveIsTeamCoach } from '../src/components/squad/useIsTeamCoach'
 
 type Tab = 'spiele' | 'tabelle'
 type FormResult = 'W' | 'D' | 'L'
@@ -62,16 +61,9 @@ function TeamSpieleScreenContent() {
   const { t } = useTranslation()
   const c = useClubColors()
   const locale = getAppLocale(getAppLanguage())
-  const { activeClub, activeTeamId, activeTeamAccess, activeRoleMode } = useAuth()
+  const { activeTeamId } = useAuth()
   const params = useLocalSearchParams<{ tab?: string; teamId?: string }>()
   const teamId = (typeof params.teamId === 'string' && params.teamId) || activeTeamId
-  // M1: the team role only counts for the team shown here (params.teamId may
-  // name another team); otherwise only club owners/admins may link.
-  const canLink = resolveIsTeamCoach({
-    roleMode: activeRoleMode,
-    clubRole: activeClub?.role,
-    teamRole: teamId === activeTeamId ? activeTeamAccess?.role : null,
-  })
   const [tab, setTab] = useState<Tab>(params.tab === 'tabelle' ? 'tabelle' : 'spiele')
   // Numeric columns grow with the font scale so digits never clip; on a
   // narrow phone at large text the Sp column drops so the name keeps room.
@@ -383,9 +375,7 @@ function TeamSpieleScreenContent() {
         <EmptyState
           icon="figure.soccer"
           title={t('states.team_matches.empty.title')}
-          description={canLink ? t('kader.matches.emptyCoachBody') : t('kader.matches.emptyBody')}
-          actionLabel={canLink ? t('kader.matches.linkCta') : undefined}
-          onAction={canLink ? () => router.push('/fussball-link') : undefined}
+          description={t('kader.matches.emptyBody')}
         />
       )
     }

@@ -253,11 +253,6 @@ export default function RootLayout() {
                   <Stack.Screen name="team-management" options={{ presentation: 'card' }} />
                   <Stack.Screen name="team-families" options={{ presentation: 'card' }} />{' '}
                   <Stack.Screen
-                    name="fussball-link"
-                    options={{ presentation: 'fullScreenModal' }}
-                  />
-                  <Stack.Screen name="official-team-page" options={{ presentation: 'card' }} />
-                  <Stack.Screen
                     name="roster-aggregate"
                     options={{ presentation: 'fullScreenModal' }}
                   />
