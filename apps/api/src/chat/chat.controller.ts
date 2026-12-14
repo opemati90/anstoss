@@ -79,7 +79,7 @@ export class ChatController {
       replyToId?: string
     },
   ) {
-    return this.chatService.postMedia(user.id, { teamId, ...body })
+    return this.chatService.postMedia(user.id, { ...body, teamId })
   }
 
   @Get('clubs/:clubId/chat/retention')
@@ -112,7 +112,7 @@ export class ChatController {
       closesAt?: string
     },
   ) {
-    return this.chatService.postPoll(user.id, { teamId, ...body })
+    return this.chatService.postPoll(user.id, { ...body, teamId })
   }
 
   @Post('teams/:teamId/messages/rsvp-poll')
@@ -121,7 +121,7 @@ export class ChatController {
     @Param('teamId') teamId: string,
     @Body() body: { channelId?: string; eventId: string },
   ) {
-    return this.chatService.postRsvpPoll(user.id, { teamId, ...body })
+    return this.chatService.postRsvpPoll(user.id, { ...body, teamId })
   }
 
   @Post('teams/:teamId/messages/lineup')
@@ -135,7 +135,7 @@ export class ChatController {
       xi: string
     },
   ) {
-    return this.chatService.postLineup(user.id, { teamId, ...body })
+    return this.chatService.postLineup(user.id, { ...body, teamId })
   }
 
   @Get('messages/:messageId/poll')

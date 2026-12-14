@@ -1698,7 +1698,11 @@ export class ChannelsService {
       })
       if (existing && !existing.archivedAt) return { id: existing.id }
       if (existing) {
-        // Posting an announcement brings the announcements chat back.
+        // An empty announcements chat (as the one-time clean-up hid) comes back
+        // when someone posts an announcement. One with history that a club
+        // deleted stays deleted, so nothing old reappears.
+        const hasHistory = await tx.message.findFirst({ where: { channelId: existing.id }, select: { id: true } })
+        if (hasHistory) throw new BadRequestException('The announcements chat was deleted')
         await tx.channel.update({ where: { id: existing.id }, data: { archivedAt: null } })
         return { id: existing.id }
       }
