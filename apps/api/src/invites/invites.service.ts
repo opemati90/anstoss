@@ -491,7 +491,14 @@ export class InvitesService {
               phase: TeamAccessPhase.FULL,
               status: TeamAccessStatus.ACTIVE,
             },
-            update: { phase: TeamAccessPhase.FULL, status: TeamAccessStatus.ACTIVE },
+            update: {
+              phase: TeamAccessPhase.FULL,
+              status: TeamAccessStatus.ACTIVE,
+              // A permanent place replaces any earlier loan on this team.
+              loanedFromTeamId: null,
+              loanStartDate: null,
+              loanEndDate: null,
+            },
           })
           if (current.role === TeamRole.PLAYER) {
             await tx.teamMember.upsert({
@@ -524,6 +531,10 @@ export class InvitesService {
             if (current.role !== TeamRole.PLAYER) {
               throw new BadRequestException('Coaches must be at least 16')
             }
+            // Same per-child lock the consent flow holds, so a guardian
+            // withdrawing consent cannot slip in between this check and the
+            // activation below.
+            await lockPlayerTeamAccess(tx, current.clubId, current.teamId, userId)
             const approvedConsent = await tx.parentalConsent.findFirst({
               where: {
                 playerUserId: userId,
@@ -562,9 +573,28 @@ export class InvitesService {
             if (request) {
               await tx.joinRequest.update({
                 where: { id: request.id },
-                data: { status: 'APPROVED', reviewedAt: new Date(), trialInviteId: null, revision: { increment: 1 } },
+                // Record what actually happened: joined this team as a player.
+                data: {
+                  status: 'APPROVED',
+                  teamId: current.teamId,
+                  role: TeamRole.PLAYER,
+                  reviewedBy: null,
+                  reviewedAt: new Date(),
+                  revision: { increment: 1 },
+                },
               })
             }
+            await tx.auditLog.create({
+              data: {
+                clubId: current.clubId,
+                type: 'invite_campaign.joined',
+                actorType: 'user',
+                actorId: userId,
+                actorLabel: null,
+                summary: 'Player joined with the shared team link',
+                metadata: { campaignId: current.id, teamId: current.teamId },
+              },
+            })
             pending.joined = true
             result = { status: 'ACTIVE', clubId: current.clubId, teamId: current.teamId }
           } else {
@@ -630,7 +660,7 @@ export class InvitesService {
         }),
         this.prisma.user.findUnique({ where: { id: userId }, select: { name: true } }),
       ])
-      await Promise.allSettled(admins.map((admin) =>
+      await Promise.allSettled(admins.filter((a) => a.userId !== userId).map((admin) =>
         this.push?.sendToUserLocalized(
           admin.userId,
           'JOIN_REQUEST',

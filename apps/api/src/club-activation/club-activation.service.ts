@@ -324,7 +324,7 @@ export class ClubActivationService {
         this.prisma.user.findUnique({ where: { id: userId }, select: { name: true } }),
         this.prisma.club.findUnique({ where: { id: clubId }, select: { name: true } }),
       ])
-      await Promise.allSettled(admins.map((admin) =>
+      await Promise.allSettled(admins.filter((a) => a.userId !== userId).map((admin) =>
         this.push?.sendToUserLocalized(
           admin.userId,
           'JOIN_REQUEST',

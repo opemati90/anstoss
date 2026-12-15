@@ -604,6 +604,7 @@ describe('InvitesService campaign identity binding', () => {
       membership: { upsert: jest.fn(), findUnique: jest.fn().mockResolvedValue(null), findFirst: jest.fn().mockResolvedValue(null) },
       teamAccess: { upsert: jest.fn(), findFirst: jest.fn().mockResolvedValue(null) },
       teamMember: { upsert: jest.fn() },
+      auditLog: { create: jest.fn() },
     }
     const prisma = {
       inviteCampaign: { findUnique: jest.fn().mockResolvedValue(campaign) },
@@ -620,7 +621,7 @@ describe('InvitesService campaign identity binding', () => {
     expect(tx.teamMember.upsert).toHaveBeenCalled()
     expect(tx.joinRequest.upsert).not.toHaveBeenCalled()
     expect(tx.joinRequest.update).toHaveBeenCalledWith(expect.objectContaining({
-      where: { id: 'jr-old' }, data: expect.objectContaining({ status: 'APPROVED', trialInviteId: null }),
+      where: { id: 'jr-old' }, data: expect.objectContaining({ status: 'APPROVED', teamId: 'team-1', role: TeamRole.PLAYER }),
     }))
     expect(push.sendToUserLocalized).toHaveBeenCalledWith(
       'owner-1', 'MEMBER_JOINED', { userName: 'Ada', teamName: 'Erste Herren' },
