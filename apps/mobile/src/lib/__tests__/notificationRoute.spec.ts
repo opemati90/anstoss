@@ -63,3 +63,12 @@ it('opens the member list for a new member and the staff screen for a coach requ
   openNotificationTarget({ type: 'staff_request' }, jest.fn())
   expect(mockPush).toHaveBeenLastCalledWith('/club-staff')
 })
+
+it('opens the chat when someone reacts to your message', () => {
+  mockPush.mockClear()
+  openNotificationTarget({ kind: 'MESSAGE_REACTION', channelId: 'ch-1', teamId: 't-1' }, jest.fn())
+  expect(mockPush).toHaveBeenCalledWith({
+    pathname: '/chat/[id]',
+    params: { id: 'ch-1', kind: 'channel', teamId: 't-1' },
+  })
+})

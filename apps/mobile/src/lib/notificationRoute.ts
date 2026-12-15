@@ -144,6 +144,7 @@ export function openNotificationTarget(data: NotificationTarget, ensureClub: () 
       break
     case 'MEDIA_MESSAGE':
     case 'MESSAGE_REPLY':
+    case 'MESSAGE_REACTION':
     case 'MENTION':
     case 'CHAT_MESSAGE':
     case 'announcement':
