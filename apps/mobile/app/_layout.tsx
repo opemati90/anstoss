@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Stack } from 'expo-router'
-import { Platform, StatusBar, StyleSheet, Text, View, useColorScheme } from 'react-native'
+import { AppState, Platform, StatusBar, StyleSheet, Text, View, useColorScheme } from 'react-native'
 import * as SplashScreen from 'expo-splash-screen'
 import {
   useFonts,
@@ -29,7 +29,7 @@ import { ReleaseNotices } from '../src/components/ReleaseNotices'
 import { getRuntimeConfigIssues, type RuntimeConfigIssue } from '../src/config/runtime'
 import { useUpdateCheck } from '../src/hooks/useUpdateCheck'
 import { initSentry } from '../src/utils/sentry'
-import { initializeI18n } from '../src/i18n'
+import { followPhoneLanguageIfNeeded, initializeI18n } from '../src/i18n'
 import { restoreAppearancePreference } from '../src/lib/appearance' // club-admin revamp: Darstellung
 import { fonts, fontSize, lineHeight, radius, space } from '../src/theme/tokens'
 import { darkTheme, lightTheme } from '../src/theme/colors'
@@ -86,6 +86,11 @@ export default function RootLayout() {
     initializeI18n()
       .then(() => setI18nReady(true))
       .catch(() => setI18nReady(true))
+    // The phone's language may change while the app is in the background.
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void followPhoneLanguageIfNeeded().catch(() => undefined)
+    })
+    return () => sub.remove()
   }, [])
 
   useEffect(() => {

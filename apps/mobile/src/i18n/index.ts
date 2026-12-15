@@ -116,6 +116,9 @@ export async function setAppLanguage(language: AppLanguage | 'phone') {
 // `null` = the server has no preference stored.
 let serverLanguage: string | null | undefined
 let syncInFlight: Promise<void> | null = null
+// Bumped on every sign-in/sign-out so a save finishing late cannot write the
+// previous account's language into the next session.
+let serverSession = 0
 
 /**
  * Called by AuthContext after every /me load (and with `undefined` on sign-out).
@@ -124,6 +127,7 @@ let syncInFlight: Promise<void> | null = null
  * German phone never turns English because of what an account had stored.
  */
 export function noteServerLanguage(value: string | null | undefined) {
+  if (value === undefined || serverLanguage === undefined) serverSession += 1
   serverLanguage = value === undefined ? undefined : value ? normalizeLanguage(value) : null
   if (serverLanguage === undefined) return
   void reconcileWithServer().catch(() => undefined)
@@ -138,13 +142,18 @@ async function reconcileWithServer() {
 /** PATCH /me only when signed in and the choice differs from the server. */
 export async function syncPreferredLanguage(): Promise<void> {
   if (serverLanguage === undefined) return
+  if (syncInFlight) {
+    // A newer choice made while a save runs is sent right after it.
+    await syncInFlight.catch(() => undefined)
+    return syncPreferredLanguage()
+  }
   const current = getAppLanguage()
   if (serverLanguage === current) return
-  if (syncInFlight) return syncInFlight
+  const session = serverSession
   syncInFlight = (async () => {
     try {
       await persistPreferredLanguage(current)
-      serverLanguage = current
+      if (session === serverSession) serverLanguage = current
     } finally {
       syncInFlight = null
     }
@@ -152,10 +161,23 @@ export async function syncPreferredLanguage(): Promise<void> {
   return syncInFlight
 }
 
+/**
+ * The phone's language can change while the app sits in the background. When
+ * the app follows the phone, pick the new language up on return.
+ */
+export async function followPhoneLanguageIfNeeded(): Promise<void> {
+  if (!(await isFollowingPhoneLanguage())) return
+  const phone = getDeviceLanguage()
+  if (getAppLanguage() === phone) return
+  await i18n.changeLanguage(phone)
+  void syncPreferredLanguage().catch(() => undefined)
+}
+
 /** Test hook: forget the server language between specs. */
 export function __resetLanguageSyncForTests() {
   serverLanguage = undefined
   syncInFlight = null
+  serverSession = 0
 }
 
 /**

@@ -74,6 +74,33 @@ describe('language sync with the server', () => {
   })
 })
 
+describe('saving the language', () => {
+  beforeEach(async () => {
+    mockApi.mockClear()
+    __resetLanguageSyncForTests()
+    await AsyncStorage.removeItem(APP_LANGUAGE_STORAGE_KEY)
+    await i18n.changeLanguage('de')
+  })
+
+  it('sends a choice made while an earlier save is still running', async () => {
+    noteServerLanguage('de')
+    await flush()
+    let release: () => void = () => undefined
+    mockApi.mockImplementationOnce(() => new Promise((resolve) => (release = () => resolve({}))))
+    const first = setAppLanguage('fr')
+    await flush()
+    const second = setAppLanguage('it')
+    await flush()
+    release()
+    await first
+    await second
+    await flush()
+    await flush()
+    const sent = mockApi.mock.calls.map((call) => call[1].body.preferredLanguage)
+    expect(sent[sent.length - 1]).toBe('it')
+  })
+})
+
 describe('start-up language', () => {
   it('drops a choice saved before the v2 key and follows the phone', async () => {
     await AsyncStorage.setItem(LEGACY_APP_LANGUAGE_STORAGE_KEY, serializeLanguagePreference('en'))

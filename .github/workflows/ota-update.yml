@@ -46,7 +46,7 @@ jobs:
           set -euo pipefail
           # Names only, never values. The API address must be there, or the
           # update would point every phone at the wrong server.
-          eas env:list --environment production --non-interactive --format short | cut -d= -f1 | sort | tee /tmp/env-names
+          eas env:list --environment production --format short | cut -d= -f1 | sort | tee /tmp/env-names
           grep -qx 'EXPO_PUBLIC_API_URL' /tmp/env-names || { echo 'EXPO_PUBLIC_API_URL missing in the production environment'; exit 1; }
 
       - name: Publish to the production channel

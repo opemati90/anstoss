@@ -52,6 +52,8 @@ export default function LanguageScreen() {
   const [current, setCurrent] = useState<Choice>('phone')
   const [picked, setPicked] = useState<Choice>('phone')
   const [applying, setApplying] = useState(false)
+  // Choices wait until the current setting is known.
+  const [loaded, setLoaded] = useState(false)
 
   useEffect(() => {
     let alive = true
@@ -60,6 +62,7 @@ export default function LanguageScreen() {
       const choice: Choice = following ? 'phone' : getAppLanguage()
       setCurrent(choice)
       setPicked(choice)
+      setLoaded(true)
     })
     return () => {
       alive = false
@@ -111,6 +114,7 @@ export default function LanguageScreen() {
         >
           <Pressable
             onPress={() => setPicked('phone')}
+            disabled={!loaded}
             accessibilityRole="radio"
             accessibilityState={{ selected: picked === 'phone' }}
             accessibilityLabel={tp('onboardingFlow.language.phone', { defaultValue: 'Phone language' })}
@@ -143,6 +147,7 @@ export default function LanguageScreen() {
               <Pressable
                 key={code}
                 onPress={() => setPicked(code)}
+                disabled={!loaded}
                 accessibilityRole="radio"
                 accessibilityState={{ selected: active }}
                 accessibilityLabel={`${name} (${tp(`onboardingFlow.language.names.${code}`)})`}
@@ -215,6 +220,7 @@ export default function LanguageScreen() {
           label={tp('onboardingFlow.language.apply', { defaultValue: 'Apply' })}
           onPress={() => void apply()}
           loading={applying}
+          disabled={!loaded}
           size="lg"
           fullWidth
           testID="language-apply"
