@@ -70,6 +70,16 @@ export function openNotificationTarget(data: NotificationTarget, ensureClub: () 
       ensureClub()
       router.push('/pending-requests')
       break
+    case 'member_joined':
+      // Someone joined through the team link: the member list shows them.
+      ensureClub()
+      router.push('/admin-members' as never)
+      break
+    case 'staff_request':
+      // A coach or staff request waits on the club staff screen.
+      ensureClub()
+      router.push('/club-staff' as never)
+      break
     case 'join_approved':
     case 'join_rejected':
       // The requester just got a decision — drop them on home, which

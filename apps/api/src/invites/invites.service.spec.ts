@@ -537,13 +537,13 @@ describe('InvitesService campaign identity binding', () => {
     expect(tx.inviteRedemption.findUnique).toHaveBeenCalled()
   })
 
-  it('prompts the club admins when someone asks to join with the team code', async () => {
+  it('prompts the club admins when a coach asks to join with the team link', async () => {
     const campaign = {
       id: 'campaign-1',
       clubId: 'club-1',
       teamId: 'team-1',
       type: 'APPROVAL_REQUIRED',
-      role: TeamRole.PLAYER,
+      role: TeamRole.ASSISTANT_COACH,
       recipientEmail: null,
       status: 'ACTIVE',
       expiresAt: new Date(Date.now() + 60_000),
@@ -581,6 +581,50 @@ describe('InvitesService campaign identity binding', () => {
       expect.objectContaining({ clubName: 'FC Test' }),
       expect.objectContaining({ type: 'join_request', clubId: 'club-1', requestId: 'jr-1' }),
       { clubId: 'club-1' },
+    )
+  })
+
+  it('lets a player straight in with the shared team link and tells the admins', async () => {
+    const campaign = {
+      id: 'campaign-1', clubId: 'club-1', teamId: 'team-1', type: 'APPROVAL_REQUIRED',
+      role: TeamRole.PLAYER, recipientEmail: null, status: 'ACTIVE',
+      expiresAt: new Date(Date.now() + 60_000), useCount: 0, maxUses: 10,
+      club: { name: 'FC Test' }, team: { displayName: 'Erste Herren' },
+    }
+    const tx = {
+      $executeRaw: jest.fn().mockResolvedValue(1),
+      user: { findMany: jest.fn().mockResolvedValue([{ id: 'joiner-1' }]) },
+      inviteCampaign: { findUnique: jest.fn().mockResolvedValue(campaign), update: jest.fn() },
+      inviteRedemption: { findUnique: jest.fn().mockResolvedValue(null), create: jest.fn() },
+      parentalConsent: { findFirst: jest.fn().mockResolvedValue(null) },
+      joinRequest: {
+        findUnique: jest.fn().mockResolvedValue({ id: 'jr-old', status: 'REJECTED', trialInviteId: 'trial-1' }),
+        update: jest.fn(), upsert: jest.fn(),
+      },
+      membership: { upsert: jest.fn(), findUnique: jest.fn().mockResolvedValue(null), findFirst: jest.fn().mockResolvedValue(null) },
+      teamAccess: { upsert: jest.fn(), findFirst: jest.fn().mockResolvedValue(null) },
+      teamMember: { upsert: jest.fn() },
+    }
+    const prisma = {
+      inviteCampaign: { findUnique: jest.fn().mockResolvedValue(campaign) },
+      user: { findUnique: jest.fn().mockResolvedValue({ email: 'a@example.com', dateOfBirth: new Date('1990-01-01'), name: 'Ada' }) },
+      membership: { findMany: jest.fn().mockResolvedValue([{ userId: 'owner-1' }]) },
+      $transaction: jest.fn(async (callback: (client: typeof tx) => unknown) => callback(tx)),
+    }
+    const entitlements = { assertCanActivatePlayer: jest.fn().mockResolvedValue(undefined) }
+    const push = { sendToUserLocalized: jest.fn().mockResolvedValue(undefined) }
+    const service = new InvitesService(prisma as never, {} as never, {} as never, entitlements as never, push as never)
+
+    await expect(service.redeemCampaign('TEAM1234', 'joiner-1')).resolves.toMatchObject({ status: 'ACTIVE' })
+    expect(tx.membership.upsert).toHaveBeenCalled()
+    expect(tx.teamMember.upsert).toHaveBeenCalled()
+    expect(tx.joinRequest.upsert).not.toHaveBeenCalled()
+    expect(tx.joinRequest.update).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: 'jr-old' }, data: expect.objectContaining({ status: 'APPROVED', trialInviteId: null }),
+    }))
+    expect(push.sendToUserLocalized).toHaveBeenCalledWith(
+      'owner-1', 'MEMBER_JOINED', { userName: 'Ada', teamName: 'Erste Herren' },
+      expect.objectContaining({ type: 'member_joined', clubId: 'club-1' }), { clubId: 'club-1' },
     )
   })
 })

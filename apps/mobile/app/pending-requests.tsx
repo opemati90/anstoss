@@ -315,7 +315,7 @@ export default function PendingRequestsScreen() {
                             pressed && { opacity: 0.6 },
                           ]}
                           onPress={() => handleAction(item, 'reject')}
-                          disabled={isProcessing}
+                          disabled={isProcessing || bulkRunning}
                           accessibilityRole="button"
                           accessibilityLabel={`${t('pendingRequests.reject')} ${item.user.name}`}
                         >
@@ -349,7 +349,7 @@ export default function PendingRequestsScreen() {
                             pressed && { opacity: 0.7 },
                           ]}
                           onPress={() => handleAction(item, 'approve')}
-                          disabled={isProcessing}
+                          disabled={isProcessing || bulkRunning}
                           accessibilityRole="button"
                           accessibilityLabel={`${t('pendingRequests.approve')} ${item.user.name}`}
                         >

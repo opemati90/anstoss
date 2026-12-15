@@ -17,6 +17,8 @@ describe('notification destinations', () => {
   it.each([
     'join_request',
     'JOIN_REQUEST_REMINDER',
+    'member_joined',
+    'staff_request',
     'event_updated',
     'moderation_report',
     'contribution',
@@ -51,4 +53,13 @@ it.each(['live_goal', 'live_full_time'])('keeps recorded-match push %s', (kind) 
   mockPush.mockClear()
   openNotificationTarget({ kind, eventId: 'event-1' }, jest.fn())
   expect(mockPush).toHaveBeenCalledWith({ pathname: '/match-live', params: { eventId: 'event-1' } })
+
+})
+
+it('opens the member list for a new member and the staff screen for a coach request', () => {
+  mockPush.mockClear()
+  openNotificationTarget({ type: 'member_joined' }, jest.fn())
+  expect(mockPush).toHaveBeenLastCalledWith('/admin-members')
+  openNotificationTarget({ type: 'staff_request' }, jest.fn())
+  expect(mockPush).toHaveBeenLastCalledWith('/club-staff')
 })

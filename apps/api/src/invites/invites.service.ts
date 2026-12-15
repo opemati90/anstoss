@@ -444,7 +444,7 @@ export class InvitesService {
       throw new InviteRecipientMismatchError('This invitation belongs to another email address')
     }
 
-    const pending: { requestId?: string } = {}
+    const pending: { requestId?: string; joined?: boolean } = {}
     const outcome = await tenantContext.run({ clubId: campaign.clubId, userId }, () =>
       this.prisma.$transaction(async (tx) => {
         await this.lockActiveUsers(tx, [userId])
@@ -468,19 +468,9 @@ export class InvitesService {
           (current.type === 'IDENTITY_BOUND' && current.role !== TeamRole.PLAYER)) {
           throw new BadRequestException('This role requires a personal invitation')
         }
-        if (current.type === 'IDENTITY_BOUND') {
-          if (current.role === TeamRole.PLAYER && !user.dateOfBirth) {
-            throw new BadRequestException('Date of birth is required to join as a player')
-          }
-          if (
-            current.role === TeamRole.PLAYER &&
-            user.dateOfBirth &&
-            getAge(user.dateOfBirth) < 16
-          ) {
-            throw new BadRequestException(
-              'Players under 16 require the guardian approval invitation flow',
-            )
-          }
+        // Adds the person straight to the club and team (personal invites, and
+        // since 2026-12-15 shared player links, like a group-chat link).
+        const activate = async () => {
           if (current.role === TeamRole.PLAYER) {
             await this.requireEntitlements().assertCanActivatePlayer(current.clubId, userId, tx)
           }
@@ -510,6 +500,21 @@ export class InvitesService {
               update: { operationalStatus: 'ACTIVE' },
             })
           }
+        }
+        if (current.type === 'IDENTITY_BOUND') {
+          if (current.role === TeamRole.PLAYER && !user.dateOfBirth) {
+            throw new BadRequestException('Date of birth is required to join as a player')
+          }
+          if (
+            current.role === TeamRole.PLAYER &&
+            user.dateOfBirth &&
+            getAge(user.dateOfBirth) < 16
+          ) {
+            throw new BadRequestException(
+              'Players under 16 require the guardian approval invitation flow',
+            )
+          }
+          await activate()
           result = { status: 'ACTIVE', clubId: current.clubId, teamId: current.teamId }
         } else {
           if (!user.dateOfBirth) {
@@ -550,6 +555,19 @@ export class InvitesService {
               code: 'ALREADY_MEMBER',
             })
           }
+          if (current.role === TeamRole.PLAYER) {
+            // A shared player link works like a group-chat link: the player is
+            // in at once and the admins are told. Coach links still need a yes.
+            await activate()
+            if (request) {
+              await tx.joinRequest.update({
+                where: { id: request.id },
+                data: { status: 'APPROVED', reviewedAt: new Date(), trialInviteId: null, revision: { increment: 1 } },
+              })
+            }
+            pending.joined = true
+            result = { status: 'ACTIVE', clubId: current.clubId, teamId: current.teamId }
+          } else {
           const pendingRow = await tx.joinRequest.upsert({
             where: { clubId_userId: { clubId: current.clubId, userId } },
             select: { id: true },
@@ -567,11 +585,15 @@ export class InvitesService {
               status: 'PENDING',
               reviewedBy: null,
               reviewedAt: null,
+              // A link request is not a trial application: drop a stale trial
+              // so the request can be approved.
+              trialInviteId: null,
               revision: { increment: 1 },
             },
           })
           pending.requestId = pendingRow.id
           result = { status: 'PENDING', clubId: current.clubId, teamId: current.teamId }
+          }
         }
 
         await tx.inviteRedemption.create({
@@ -593,6 +615,9 @@ export class InvitesService {
     if (outcome?.status === 'PENDING' && pending.requestId) {
       await this.notifyAdminsOfJoinRequest(campaign.clubId, campaign.club.name, userId, pending.requestId)
     }
+    if (outcome?.status === 'ACTIVE' && pending.joined) {
+      await this.notifyAdminsOfNewMember(campaign.clubId, campaign.team?.displayName || campaign.team?.name || campaign.club.name, userId, campaign.teamId)
+    }
     return outcome
   }
 
@@ -605,17 +630,41 @@ export class InvitesService {
         }),
         this.prisma.user.findUnique({ where: { id: userId }, select: { name: true } }),
       ])
-      for (const admin of admins) {
-        void this.push?.sendToUserLocalized(
+      await Promise.allSettled(admins.map((admin) =>
+        this.push?.sendToUserLocalized(
           admin.userId,
           'JOIN_REQUEST',
           { userName: requester?.name || 'Jemand', clubName },
           { type: 'join_request', clubId, requestId, actorName: requester?.name || '' },
           { clubId },
-        )
-      }
+        ),
+      ))
     } catch {
       // The request itself is saved; a failed prompt must not undo joining.
+    }
+  }
+
+  /** Someone joined through a shared player link: tell the club's admins. */
+  private async notifyAdminsOfNewMember(clubId: string, teamName: string, userId: string, teamId: string) {
+    try {
+      const [admins, member] = await Promise.all([
+        this.prisma.membership.findMany({
+          where: { clubId, role: { in: ['OWNER', 'ADMIN'] } },
+          select: { userId: true },
+        }),
+        this.prisma.user.findUnique({ where: { id: userId }, select: { name: true } }),
+      ])
+      await Promise.allSettled(admins.filter((a) => a.userId !== userId).map((admin) =>
+        this.push?.sendToUserLocalized(
+          admin.userId,
+          'MEMBER_JOINED',
+          { userName: member?.name || 'Jemand', teamName },
+          { type: 'member_joined', clubId, teamId, userId },
+          { clubId },
+        ),
+      ))
+    } catch {
+      // Joining succeeded; a failed notification must not undo it.
     }
   }
 

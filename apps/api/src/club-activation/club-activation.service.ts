@@ -41,6 +41,7 @@ import { tenantContext } from '../prisma/tenant.context'
 import { sendEmail } from '../email/mailer'
 import { buildOwnershipTransferCodeEmail } from '../email/email-content'
 import { resolveLocale } from '../i18n/translations'
+import { PushService } from '../push/push.service'
 
 const CLAIM_TTL_DAYS = 14
 const STAFF_CLAIM_ESCALATION_DAYS = 7
@@ -57,6 +58,7 @@ export class ClubActivationService {
     private readonly channels: ChannelsService,
     private readonly entitlements: ClubEntitlementsService,
     @Optional() private readonly eventEmitter?: EventEmitter2,
+    @Optional() private readonly push?: PushService,
   ) {}
 
   async submitFirstClaim(
@@ -251,7 +253,8 @@ export class ClubActivationService {
     })
     if (active) return active
 
-    return this.prisma.$transaction(async (tx) => {
+    let created = false
+    const claim = await this.prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`staff-claim:${clubId}:${userId}`}))`
       const staleClaims = await tx.clubClaim.findMany({
         where: {
@@ -291,6 +294,7 @@ export class ClubActivationService {
         },
       })
       if (raced) return raced
+      created = true
       return tx.clubClaim.create({
         data: {
           directoryEntryId: directoryEntry.id,
@@ -305,6 +309,33 @@ export class ClubActivationService {
         },
       })
     })
+    if (created) await this.notifyAdminsOfStaffRequest(clubId, userId, claim.id)
+    return claim
+  }
+
+  /** A coach or staff request waits for the club's admins: prompt them. */
+  private async notifyAdminsOfStaffRequest(clubId: string, userId: string, claimId: string) {
+    try {
+      const [admins, requester, club] = await Promise.all([
+        this.prisma.membership.findMany({
+          where: { clubId, role: { in: [MembershipRole.OWNER, MembershipRole.ADMIN] } },
+          select: { userId: true },
+        }),
+        this.prisma.user.findUnique({ where: { id: userId }, select: { name: true } }),
+        this.prisma.club.findUnique({ where: { id: clubId }, select: { name: true } }),
+      ])
+      await Promise.allSettled(admins.map((admin) =>
+        this.push?.sendToUserLocalized(
+          admin.userId,
+          'JOIN_REQUEST',
+          { userName: requester?.name || 'Jemand', clubName: club?.name || '' },
+          { type: 'staff_request', clubId, claimId, actorName: requester?.name || '' },
+          { clubId },
+        ),
+      ))
+    } catch {
+      // The request is saved; a failed prompt must not undo it.
+    }
   }
 
   async listMine(userId: string) {

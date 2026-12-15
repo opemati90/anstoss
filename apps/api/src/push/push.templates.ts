@@ -287,6 +287,34 @@ export const PUSH_TEMPLATES = {
     channelId: 'events',
   } satisfies Template<{ userName: string; clubName: string }>,
 
+  MEMBER_JOINED: {
+    title: (_d: { userName: string; teamName: string }, l) =>
+      L(
+        {
+          de: 'Neues Mitglied',
+          en: 'New member',
+          fr: 'Nouveau membre',
+          it: 'Nuovo membro',
+          pt: 'Novo membro',
+          tr: 'Yeni üye',
+        },
+        l,
+      ),
+    body: (d: { userName: string; teamName: string }, l) =>
+      L(
+        {
+          de: `${d.userName} ist über den Team-Link ${d.teamName} beigetreten`,
+          en: `${d.userName} joined ${d.teamName} with the team link`,
+          fr: `${d.userName} a rejoint ${d.teamName} avec le lien d’équipe`,
+          it: `${d.userName} è entrato in ${d.teamName} con il link della squadra`,
+          pt: `${d.userName} entrou em ${d.teamName} com o link da equipa`,
+          tr: `${d.userName}, takım bağlantısıyla ${d.teamName} takımına katıldı`,
+        },
+        l,
+      ),
+    channelId: 'events',
+  } satisfies Template<{ userName: string; teamName: string }>,
+
   JOIN_REQUEST_REMINDER: {
     title: (_d: { clubName: string }, l) =>
       L(

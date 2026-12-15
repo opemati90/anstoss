@@ -6,9 +6,10 @@ import { ClubActivationController } from './club-activation.controller'
 import { PlatformClubActivationController } from './platform-club-activation.controller'
 import { ClubActivationService } from './club-activation.service'
 import { GovernanceRetentionWorker } from './governance-retention.worker'
+import { PushModule } from '../push/push.module'
 
 @Module({
-  imports: [AuditModule, BillingModule, ChannelsModule],
+  imports: [AuditModule, BillingModule, ChannelsModule, PushModule],
   controllers: [ClubActivationController, PlatformClubActivationController],
   providers: [ClubActivationService, GovernanceRetentionWorker],
   exports: [ClubActivationService],
