@@ -5,11 +5,15 @@ jest.mock('../../api/client', () => ({ api: (...args: unknown[]) => mockApi(...a
 
 import i18n, {
   __resetLanguageSyncForTests,
+  getDeviceLanguage,
+  initializeI18n,
+  isFollowingPhoneLanguage,
   noteServerLanguage,
   serializeLanguagePreference,
   setAppLanguage,
   APP_LANGUAGE_STORAGE_KEY,
 } from '../index'
+import { LEGACY_APP_LANGUAGE_STORAGE_KEY } from '../preferences'
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
 
@@ -49,11 +53,33 @@ describe('language sync with the server', () => {
     })
   })
 
-  it('adopts the account language on a device without an explicit choice', async () => {
-    noteServerLanguage('it')
+  it('keeps the phone language and moves the account to it, never the other way round', async () => {
+    // The app follows a German phone; the account was stored as English.
+    noteServerLanguage('en')
     await flush()
     await flush()
-    expect(i18n.language).toBe('it')
-    expect(mockApi).not.toHaveBeenCalled()
+    expect(i18n.language).toBe('de')
+    expect(mockApi).toHaveBeenCalledWith('/me', {
+      method: 'PATCH',
+      body: { preferredLanguage: 'de' },
+    })
+  })
+
+  it('goes back to the phone language when the user picks Phone language', async () => {
+    await setAppLanguage('en')
+    expect(i18n.language).toBe('en')
+    await setAppLanguage('phone')
+    expect(await isFollowingPhoneLanguage()).toBe(true)
+    expect(i18n.language).toBe(getDeviceLanguage())
+  })
+})
+
+describe('start-up language', () => {
+  it('drops a choice saved before the v2 key and follows the phone', async () => {
+    await AsyncStorage.setItem(LEGACY_APP_LANGUAGE_STORAGE_KEY, serializeLanguagePreference('en'))
+    await AsyncStorage.removeItem(APP_LANGUAGE_STORAGE_KEY)
+    await initializeI18n()
+    expect(await AsyncStorage.getItem(LEGACY_APP_LANGUAGE_STORAGE_KEY)).toBeNull()
+    expect(i18n.language).toBe(getDeviceLanguage())
   })
 })

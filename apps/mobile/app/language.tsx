@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native'
 import { router } from 'expo-router'
 import { useTranslation } from 'react-i18next'
@@ -7,7 +7,14 @@ import { Button, Icon, IconButton, Text } from '../src/components/ui'
 import { useClubColors } from '../src/context/ClubThemeContext'
 import { useAuth } from '../src/context/AuthContext'
 import { AiTranslationPreference } from '../src/components/AiTranslationPreference'
-import i18n, { APP_LANGUAGES, setAppLanguage, getAppLanguage, type AppLanguage } from '../src/i18n'
+import i18n, {
+  APP_LANGUAGES,
+  getAppLanguage,
+  getDeviceLanguage,
+  isFollowingPhoneLanguage,
+  setAppLanguage,
+  type AppLanguage,
+} from '../src/i18n'
 import { useOnboardingHero } from '../src/onboarding/WelcomeHero'
 import {
   RADIUS_CARD,
@@ -39,12 +46,29 @@ export default function LanguageScreen() {
   const c = useClubColors()
   const { bg: hero, fg: onHero } = useOnboardingHero()
   const insets = useSafeAreaInsets()
-  const [current] = useState<AppLanguage>(() => getAppLanguage())
-  const [picked, setPicked] = useState<AppLanguage>(current)
+  type Choice = AppLanguage | 'phone'
+  const deviceLanguage = getDeviceLanguage()
+  // Until we know otherwise, assume the app follows the phone.
+  const [current, setCurrent] = useState<Choice>('phone')
+  const [picked, setPicked] = useState<Choice>('phone')
   const [applying, setApplying] = useState(false)
 
+  useEffect(() => {
+    let alive = true
+    void isFollowingPhoneLanguage().then((following) => {
+      if (!alive) return
+      const choice: Choice = following ? 'phone' : getAppLanguage()
+      setCurrent(choice)
+      setPicked(choice)
+    })
+    return () => {
+      alive = false
+    }
+  }, [])
+
+  const effective: AppLanguage = picked === 'phone' ? deviceLanguage : picked
   // The preview and the screen chrome read in the picked language.
-  const tp = useMemo(() => i18n.getFixedT(picked), [picked])
+  const tp = useMemo(() => i18n.getFixedT(effective), [effective])
 
   const apply = async () => {
     if (picked === current) {
@@ -85,6 +109,33 @@ export default function LanguageScreen() {
           accessibilityRole="radiogroup"
           accessibilityLabel={t('more.language', { defaultValue: 'Language' })}
         >
+          <Pressable
+            onPress={() => setPicked('phone')}
+            accessibilityRole="radio"
+            accessibilityState={{ selected: picked === 'phone' }}
+            accessibilityLabel={tp('onboardingFlow.language.phone', { defaultValue: 'Phone language' })}
+            android_ripple={{ color: c.borderDefault }}
+            style={[styles.row, { borderBottomWidth: hairline, borderBottomColor: c.borderSubtle }]}
+            testID="language-phone"
+          >
+            <Icon name="globe" size={18} color={c.textSecondary} style={styles.code} />
+            <View style={styles.rowCopy}>
+              <Text variant="body" weight="semibold" style={styles.rowName}>
+                {tp('onboardingFlow.language.phone', { defaultValue: 'Phone language' })}
+              </Text>
+              <Text variant="caption1" color="secondary">
+                {LANGUAGE_NAMES[deviceLanguage]}
+              </Text>
+            </View>
+            <View
+              style={[
+                styles.radio,
+                picked === 'phone'
+                  ? { borderWidth: 7, borderColor: c.ink }
+                  : { borderWidth: 2, borderColor: c.borderControl },
+              ]}
+            />
+          </Pressable>
           {APP_LANGUAGES.map((code, index) => {
             const active = picked === code
             const name = LANGUAGE_NAMES[code]
@@ -156,7 +207,7 @@ export default function LanguageScreen() {
             defaultValue: 'Also applies to notifications and emails.',
           })}
         </Text>
-        {user && token ? <AiTranslationPreference key={`${user.id}:${token}`} language={picked} sessionToken={token} /> : null}
+        {user && token ? <AiTranslationPreference key={`${user.id}:${token}`} language={effective} sessionToken={token} /> : null}
       </ScrollView>
 
       <View style={[styles.footer, { paddingBottom: insets.bottom + space.md }]}>

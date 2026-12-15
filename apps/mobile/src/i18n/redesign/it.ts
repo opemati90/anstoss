@@ -435,6 +435,7 @@ export default {
       customHexLabel: "Codice hex, ad es. dallo stemma",
     },
     language: {
+      phone: 'Lingua del telefono',
       names: {
         de: "Tedesco",
         en: "Inglese",

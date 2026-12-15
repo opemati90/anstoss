@@ -1,4 +1,8 @@
-export const APP_LANGUAGE_STORAGE_KEY = 'app_language'
+// v2 (2026-12-15): choices saved before this key were often taps made while
+// testing and kept German phones in English across sign-outs and accounts.
+// They are dropped once; the app follows the phone until someone picks again.
+export const APP_LANGUAGE_STORAGE_KEY = 'app_language_v2'
+export const LEGACY_APP_LANGUAGE_STORAGE_KEY = 'app_language'
 // tr re-added once its translation reached full parity with the German
 // reference (guarded by parity.spec). ar stays out: no complete translation
 // yet + RTL is unhandled.

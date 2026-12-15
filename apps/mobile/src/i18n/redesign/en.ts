@@ -435,6 +435,7 @@ export default {
       customHexLabel: "Hex code, e.g. from the club crest",
     },
     language: {
+      phone: 'Phone language',
       names: {
         de: "German",
         en: "English",

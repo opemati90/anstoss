@@ -449,6 +449,7 @@ export default {
       title: "Was machst du bei {{club}}?",
     },
     language: {
+      phone: 'Sprache des Handys',
       names: {
         de: "Deutsch",
         en: "Englisch",

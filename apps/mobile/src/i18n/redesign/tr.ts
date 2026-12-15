@@ -435,6 +435,7 @@ export default {
       customHexLabel: "Hex kodu, ör. kulüp logosundan",
     },
     language: {
+      phone: 'Telefon dili',
       names: {
         de: "Almanca",
         en: "İngilizce",

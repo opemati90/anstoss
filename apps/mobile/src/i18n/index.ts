@@ -5,8 +5,10 @@ import { initReactI18next } from 'react-i18next'
 import {
   APP_LANGUAGE_STORAGE_KEY,
   DEFAULT_LANGUAGE,
+  LEGACY_APP_LANGUAGE_STORAGE_KEY,
   normalizeLanguage,
   parseStoredLanguagePreference,
+  resolveDeviceLanguage,
   resolveInitialLanguage,
   serializeLanguagePreference,
   type AppLanguage,
@@ -56,11 +58,10 @@ export async function initializeI18n() {
     // Locale resolution: stored user preference wins; otherwise pick the
     // first supported language from the device's preference list; English
     // as the final fallback for unsupported locales.
-    const stored = await AsyncStorage.getItem(APP_LANGUAGE_STORAGE_KEY)
-    const deviceLocales = Localization.getLocales().map(
-      (l) => l.languageTag ?? l.languageCode,
-    )
-    const initialLanguage = resolveInitialLanguage(stored, deviceLocales)
+    // Drop the pre-v2 choice once (see preferences.ts).
+    await AsyncStorage.removeItem(LEGACY_APP_LANGUAGE_STORAGE_KEY).catch(() => undefined)
+    const stored = await AsyncStorage.getItem(APP_LANGUAGE_STORAGE_KEY).catch(() => null)
+    const initialLanguage = resolveInitialLanguage(stored, deviceLocaleTags())
 
     if (i18n.resolvedLanguage !== initialLanguage) {
       await i18n.changeLanguage(initialLanguage)
@@ -70,12 +71,38 @@ export async function initializeI18n() {
   return initializationPromise
 }
 
-export async function setAppLanguage(language: AppLanguage) {
-  const nextLanguage = normalizeLanguage(language)
-  await AsyncStorage.setItem(
-    APP_LANGUAGE_STORAGE_KEY,
-    serializeLanguagePreference(nextLanguage),
-  )
+function deviceLocaleTags(): string[] {
+  try {
+    return Localization.getLocales().map((l) => l.languageTag ?? l.languageCode ?? '')
+  } catch {
+    return []
+  }
+}
+
+/** The phone's language, when we ship it; else the default. */
+export function getDeviceLanguage(): AppLanguage {
+  return resolveDeviceLanguage(deviceLocaleTags()) ?? DEFAULT_LANGUAGE
+}
+
+/** True while the app follows the phone (nobody picked a language in the app). */
+export async function isFollowingPhoneLanguage(): Promise<boolean> {
+  const stored = await AsyncStorage.getItem(APP_LANGUAGE_STORAGE_KEY).catch(() => null)
+  return parseStoredLanguagePreference(stored) === null
+}
+
+/**
+ * Pick a language for the app, or 'phone' to follow the phone's language
+ * again. Either way the account follows, so pushes and emails match.
+ */
+export async function setAppLanguage(language: AppLanguage | 'phone') {
+  let nextLanguage: AppLanguage
+  if (language === 'phone') {
+    await AsyncStorage.removeItem(APP_LANGUAGE_STORAGE_KEY)
+    nextLanguage = getDeviceLanguage()
+  } else {
+    nextLanguage = normalizeLanguage(language)
+    await AsyncStorage.setItem(APP_LANGUAGE_STORAGE_KEY, serializeLanguagePreference(nextLanguage))
+  }
   await i18n.changeLanguage(nextLanguage)
   // Persist to server so chat translation targets the user's choice on
   // every device — but only when it differs from what the server already has
@@ -92,8 +119,9 @@ let syncInFlight: Promise<void> | null = null
 
 /**
  * Called by AuthContext after every /me load (and with `undefined` on sign-out).
- * Adopts the server language when this device has no explicit choice yet, and
- * otherwise pushes the device's explicit choice if it differs.
+ * The phone decides: the account takes the app's language (a choice made on
+ * this phone, else the phone's own language), never the other way round, so a
+ * German phone never turns English because of what an account had stored.
  */
 export function noteServerLanguage(value: string | null | undefined) {
   serverLanguage = value === undefined ? undefined : value ? normalizeLanguage(value) : null
@@ -102,16 +130,9 @@ export function noteServerLanguage(value: string | null | undefined) {
 }
 
 async function reconcileWithServer() {
-  const stored = await AsyncStorage.getItem(APP_LANGUAGE_STORAGE_KEY).catch(() => null)
-  const explicitChoice = parseStoredLanguagePreference(stored)
-  if (!explicitChoice && serverLanguage) {
-    // Fresh install on a second device: follow the account's language.
-    if (getAppLanguage() !== serverLanguage) {
-      await i18n.changeLanguage(serverLanguage)
-    }
-    return
-  }
-  if (explicitChoice) await syncPreferredLanguage()
+  // Wait for start-up resolution so the account gets the real app language.
+  if (initializationPromise) await initializationPromise.catch(() => undefined)
+  await syncPreferredLanguage()
 }
 
 /** PATCH /me only when signed in and the choice differs from the server. */
