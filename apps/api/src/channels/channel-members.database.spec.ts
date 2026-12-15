@@ -114,7 +114,9 @@ function deferred() {
       clubId, teamId, createdById: userIds[0], type: 'APPROVAL_REQUIRED', role: 'PLAYER',
       code: randomUUID(), maxUses: 10, expiresAt: new Date(Date.now() + 60_000),
     } })
-    const service = new InvitesService(db as PrismaService, {} as never, {} as never)
+    // A shared player link now joins at once, which checks the seat limit.
+    const entitlements = { assertCanActivatePlayer: jest.fn().mockResolvedValue(undefined) }
+    const service = new InvitesService(db as PrismaService, {} as never, {} as never, entitlements as never)
     currentRead = deferred()
     releaseRedemption = deferred()
     pauseCampaign = campaign.id
