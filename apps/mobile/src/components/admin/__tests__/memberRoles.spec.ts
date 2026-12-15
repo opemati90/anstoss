@@ -3,7 +3,6 @@ import {
   availableRoleChanges,
   canChangeOffices,
   coachTeamsOf,
-  nextCoachAssignments,
   officeIsLocked,
 } from '../memberRoles'
 
@@ -51,46 +50,6 @@ describe('offices', () => {
     expect(canChangeOffices('ADMIN', 'OWNER')).toBe(false)
     expect(canChangeOffices('OWNER', 'ADMIN')).toBe(true)
     expect(canChangeOffices('COACH', 'PLAYER')).toBe(false)
-  })
-})
-
-describe('nextCoachAssignments (the API replaces the whole list)', () => {
-  const team = { headUserId: 'head', assistantUserIds: ['a1', 'a2'] }
-  it('adds an assistant and keeps everyone else', () => {
-    expect(nextCoachAssignments(team, 'new', 'ASSISTANT_COACH')).toEqual({
-      headCoachUserId: 'head',
-      assistantCoachUserIds: ['a1', 'a2', 'new'],
-    })
-  })
-  it('a new head replaces the old head and keeps the assistants', () => {
-    expect(nextCoachAssignments(team, 'new', 'HEAD_COACH')).toEqual({
-      headCoachUserId: 'new',
-      assistantCoachUserIds: ['a1', 'a2'],
-    })
-  })
-  it('removing an assistant keeps the head and the other assistant', () => {
-    expect(nextCoachAssignments(team, 'a1', null)).toEqual({
-      headCoachUserId: 'head',
-      assistantCoachUserIds: ['a2'],
-    })
-  })
-  it('removing the head leaves the assistants', () => {
-    expect(nextCoachAssignments(team, 'head', null)).toEqual({
-      headCoachUserId: null,
-      assistantCoachUserIds: ['a1', 'a2'],
-    })
-  })
-  it('moving the head to assistant does not leave them in both places', () => {
-    expect(nextCoachAssignments(team, 'head', 'ASSISTANT_COACH')).toEqual({
-      headCoachUserId: null,
-      assistantCoachUserIds: ['a1', 'a2', 'head'],
-    })
-  })
-  it('moving an assistant to head takes them out of the assistants', () => {
-    expect(nextCoachAssignments(team, 'a1', 'HEAD_COACH')).toEqual({
-      headCoachUserId: 'a1',
-      assistantCoachUserIds: ['a2'],
-    })
   })
 })
 

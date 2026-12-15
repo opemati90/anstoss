@@ -97,7 +97,7 @@ describe('MemberAccessSection', () => {
     expect(coach.toJSON()).toBeNull()
   })
 
-  it('makes a player a coach of a team in one flow and keeps the existing coaches', async () => {
+  it('makes a player a coach of a team in one flow, changing only that person', async () => {
     mockApi.mockResolvedValue(undefined)
     mockApi.mockResolvedValueOnce(groups) // open picker
     const onChanged = jest.fn()
@@ -108,41 +108,20 @@ describe('MemberAccessSection', () => {
     // choosing a team must lead to the next question, not close everything
     expect(await screen.findByTestId('sheet:memberAccess.pickSlotTitle')).toBeTruthy()
     mockApi.mockReset()
-    mockApi.mockResolvedValueOnce(undefined) // role PATCH
-    mockApi.mockResolvedValueOnce(groups) // fresh team read
-    mockApi.mockResolvedValueOnce(undefined) // coaches POST
+    mockApi.mockResolvedValue(undefined)
     fireEvent.press(await screen.findByTestId('opt:memberAccess.pickSlotTitle:ASSISTANT_COACH'))
 
     await waitFor(() => expect(onChanged).toHaveBeenCalled())
+    expect(mockApi).toHaveBeenCalledTimes(2)
     expect(mockApi).toHaveBeenNthCalledWith(1, '/clubs/c1/members/p1/role', { method: 'PATCH', body: { role: 'COACH' } })
-    expect(mockApi).toHaveBeenNthCalledWith(2, '/clubs/c1/team-groups')
-    expect(mockApi).toHaveBeenNthCalledWith(3, '/clubs/c1/teams/t1/coaches', {
+    // one person, never the whole coach list
+    expect(mockApi).toHaveBeenNthCalledWith(2, '/clubs/c1/teams/t1/coaches/p1', {
       method: 'POST',
-      body: { headCoachUserId: 'oldHead', assistantCoachUserIds: ['a1', 'p1'] },
+      body: { slot: 'ASSISTANT_COACH' },
     })
   })
 
-  it('never writes a coach list when the team cannot be re-read', async () => {
-    const { Alert } = require('react-native')
-    jest.spyOn(Alert, 'alert').mockImplementation(() => undefined)
-    mockApi.mockResolvedValueOnce(groups)
-    const screen = render(
-      <MemberAccessSection
-        clubId="c1"
-        summary={summary({ role: 'COACH', teams: [{ teamId: 't1', teamName: 'Erste Herren', role: 'ASSISTANT_COACH' }] })}
-        onChanged={jest.fn()}
-      />,
-    )
-    fireEvent.press(screen.getByTestId('member-access-team-t1'))
-    mockApi.mockReset()
-    mockApi.mockRejectedValueOnce(new Error('offline')) // the fresh read fails
-    fireEvent.press(await screen.findByTestId('opt:memberAccess.manageTitle:REMOVE'))
-    await waitFor(() => expect(mockApi).toHaveBeenCalledTimes(1))
-    expect(mockApi).not.toHaveBeenCalledWith(expect.stringContaining('/coaches'), expect.anything())
-  })
-
-  it('removes a coach from a team and keeps the others', async () => {
-    mockApi.mockResolvedValueOnce(undefined)
+  it('removes a coach from a team by sending only that person', async () => {
     const onChanged = jest.fn()
     const screen = render(
       <MemberAccessSection
@@ -152,14 +131,11 @@ describe('MemberAccessSection', () => {
       />,
     )
     fireEvent.press(screen.getByTestId('member-access-team-t1'))
-    mockApi.mockReset()
-    mockApi.mockResolvedValueOnce(groups).mockResolvedValueOnce(undefined)
+    mockApi.mockResolvedValue(undefined)
     fireEvent.press(await screen.findByTestId('opt:memberAccess.manageTitle:REMOVE'))
     await waitFor(() => expect(onChanged).toHaveBeenCalled())
-    expect(mockApi).toHaveBeenLastCalledWith('/clubs/c1/teams/t1/coaches', {
-      method: 'POST',
-      body: { headCoachUserId: 'oldHead', assistantCoachUserIds: [] },
-    })
+    expect(mockApi).toHaveBeenCalledTimes(1)
+    expect(mockApi).toHaveBeenCalledWith('/clubs/c1/teams/t1/coaches/a1', { method: 'POST', body: { slot: null } })
   })
 
   it('changes the club role and offers a team to a new coach', async () => {
@@ -196,7 +172,7 @@ describe('MemberAccessSection', () => {
     fireEvent.press(screen.getByTestId('member-access-assign-team'))
     fireEvent.press(await screen.findByTestId('opt:memberAccess.pickTeamTitle:t1'))
     mockApi.mockReset()
-    mockApi.mockResolvedValueOnce(undefined).mockResolvedValueOnce(groups).mockRejectedValueOnce(new Error('boom'))
+    mockApi.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('boom'))
     fireEvent.press(await screen.findByTestId('opt:memberAccess.pickSlotTitle:HEAD_COACH'))
     await waitFor(() => expect(alert).toHaveBeenCalledWith('common.error', 'memberAccess.errorPartial'))
   })
@@ -212,22 +188,6 @@ describe('MemberAccessSection', () => {
       <MemberAccessSection clubId="c1" summary={summary({ operationalRoles: ['TREASURER'] })} onChanged={jest.fn()} />,
     )
     expect(owner.getByTestId('member-access-offices')).toBeTruthy()
-  })
-
-  it('says the role already changed when the team cannot be re-read after promoting', async () => {
-    const { Alert } = require('react-native')
-    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined)
-    mockApi.mockResolvedValueOnce(groups)
-    const onChanged = jest.fn()
-    const screen = render(<MemberAccessSection clubId="c1" summary={summary()} onChanged={onChanged} />)
-    fireEvent.press(screen.getByTestId('member-access-assign-team'))
-    fireEvent.press(await screen.findByTestId('opt:memberAccess.pickTeamTitle:t1'))
-    mockApi.mockReset()
-    mockApi.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('offline'))
-    fireEvent.press(await screen.findByTestId('opt:memberAccess.pickSlotTitle:ASSISTANT_COACH'))
-    await waitFor(() => expect(alert).toHaveBeenCalledWith('common.error', 'memberAccess.errorPartial'))
-    expect(onChanged).toHaveBeenCalled()
-    expect(mockApi).not.toHaveBeenCalledWith(expect.stringContaining('/coaches'), expect.anything())
   })
 
   it('refuses more than four offices instead of sending a request the API rejects', async () => {

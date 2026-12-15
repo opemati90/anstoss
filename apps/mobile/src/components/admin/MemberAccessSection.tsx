@@ -14,7 +14,6 @@ import {
   CRITICAL_OFFICES,
   canChangeOffices,
   coachTeamsOf,
-  nextCoachAssignments,
   OFFICE_ORDER,
   officeIsLocked,
   STAFF_MEMBERSHIP_ROLES,
@@ -104,7 +103,7 @@ export function MemberAccessSection({ clubId, summary, onChanged }: Props) {
     [t],
   )
 
-  const loadTeams = useCallback(async (silent = false): Promise<TeamOption[] | null> => {
+  const loadTeams = useCallback(async (): Promise<TeamOption[] | null> => {
     try {
       const groups = await api<TeamGroupResponse[]>(`/clubs/${clubId}/team-groups`)
       const flat = (Array.isArray(groups) ? groups : []).flatMap((group) =>
@@ -119,7 +118,7 @@ export function MemberAccessSection({ clubId, summary, onChanged }: Props) {
       setTeams(flat)
       return flat
     } catch {
-      if (!silent) Alert.alert(t('common.error'), t('memberAccess.loadTeamsError'))
+      Alert.alert(t('common.error'), t('memberAccess.loadTeamsError'))
       return null
     }
   }, [clubId, t])
@@ -142,8 +141,10 @@ export function MemberAccessSection({ clubId, summary, onChanged }: Props) {
   const patchRole = (role: MembershipRole) =>
     api(`/clubs/${clubId}/members/${summary.userId}/role`, { method: 'PATCH', body: { role } })
 
-  const saveCoaches = (teamId: string, body: ReturnType<typeof nextCoachAssignments>) =>
-    api(`/clubs/${clubId}/teams/${teamId}/coaches`, { method: 'POST', body })
+  // One person on or off one team. The API changes only this person's place,
+  // so another admin's simultaneous change to the team is never undone.
+  const setSlot = (teamId: string, slot: CoachSlot | null) =>
+    api(`/clubs/${clubId}/teams/${teamId}/coaches/${summary.userId}`, { method: 'POST', body: { slot } })
 
   const changeRole = async (role: MembershipRole) => {
     setSheet(null)
@@ -177,31 +178,11 @@ export function MemberAccessSection({ clubId, summary, onChanged }: Props) {
         await patchRole(MembershipRole.COACH)
         roleChanged = true
       }
-      // Read the team again so a change made meanwhile is not overwritten:
-      // the API replaces the whole coach list, so a stale or missing list
-      // would remove the team's other coaches. Never guess: stop instead.
-      const fresh = (await loadTeams(roleChanged))?.find((candidate) => candidate.id === team.id)
-      if (!fresh) {
-        if (roleChanged) {
-          // The role is already changed; say so, so the admin can finish the team step.
-          onChanged()
-          Alert.alert(t('common.error'), t('memberAccess.errorPartial'))
-        } else {
-          Alert.alert(t('common.error'), t('memberAccess.loadTeamsError'))
-        }
-        return
-      }
-      await saveCoaches(
-        team.id,
-        nextCoachAssignments(
-          { headUserId: fresh.headUserId, assistantUserIds: fresh.assistantUserIds },
-          summary.userId,
-          slot,
-        ),
-      )
+      await setSlot(team.id, slot)
       onChanged()
     } catch (error) {
       if (roleChanged) {
+        // The role is already changed; say so, so the admin can finish the team step.
         onChanged()
         Alert.alert(t('common.error'), t('memberAccess.errorPartial'))
       } else {

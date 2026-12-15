@@ -38,6 +38,7 @@ import {
   type RosterOpsSnapshot,
   type TeamFamilyAccessSnapshot,
   type TrialDecisionInput,
+  type SetTeamCoachSlotInput,
   type UpdateTeamCoachAssignmentsInput,
   type UpdateInjuryReportInput,
   type UpdateTeamDutyInput,
@@ -275,6 +276,104 @@ export class TeamsService {
     await this.assertCoachAssignmentsAreValid(clubId, assignments)
     await this.syncCoachAssignments(clubId, teamId, assignments, userId)
 
+    return this.getTeamCoachAssignments(teamId)
+  }
+
+  /**
+   * Gives one person a coaching place on a team, or takes it away. Only that
+   * person's rows change (plus the previous head when a new head is named,
+   * since a team has one), so it cannot undo a coach another admin just added.
+   * Same lock order as syncCoachAssignments: user locks, owner lock, team lock.
+   */
+  async setTeamCoachSlot(
+    clubId: string,
+    teamId: string,
+    actorUserId: string,
+    coachUserId: string,
+    input: SetTeamCoachSlotInput,
+  ) {
+    await this.assertClubAdministrator(clubId, actorUserId)
+    const team = await this.prisma.team.findFirst({ where: { id: teamId, clubId }, select: { id: true } })
+    if (!team) {
+      throw new NotFoundException('Team not found')
+    }
+
+    const affected = await this.prisma.$transaction(async (tx) => {
+      for (const lockedUserId of [...new Set([coachUserId, actorUserId])].sort()) {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockedUserId}))`
+      }
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`owner:${clubId}`}))`
+      const actor = await tx.membership.findUnique({
+        where: { userId_clubId: { userId: actorUserId, clubId } },
+        select: { role: true },
+      })
+      if (!actor || (actor.role !== MembershipRole.OWNER && actor.role !== MembershipRole.ADMIN)) {
+        throw new TeamAccessDeniedError('Only the club owner or an administrator can change club teams.')
+      }
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`coach-assignments:${teamId}`}))`
+
+      const live = [TeamAccessStatus.ACTIVE, TeamAccessStatus.PENDING]
+      const revoked = new Set<string>()
+      if (input.slot) {
+        const membership = await tx.membership.findFirst({
+          where: { clubId, userId: coachUserId, user: { deletedAt: null } },
+          select: { role: true },
+        })
+        if (!membership || !isClubManager(membership.role)) {
+          throw new BadRequestException('Assigned coaches must be active members of the club staff')
+        }
+      }
+
+      if (input.slot === 'HEAD_COACH') {
+        const others = await tx.teamAccess.findMany({
+          where: { teamId, role: TeamRole.HEAD_COACH, status: { in: live }, NOT: { userId: coachUserId } },
+          select: { userId: true },
+        })
+        others.forEach((other) => revoked.add(other.userId))
+        await tx.teamAccess.updateMany({
+          where: { teamId, role: TeamRole.HEAD_COACH, status: { in: live }, NOT: { userId: coachUserId } },
+          data: { status: TeamAccessStatus.REVOKED },
+        })
+        await tx.teamAccess.upsert({
+          where: { teamId_userId_role: { teamId, userId: coachUserId, role: TeamRole.HEAD_COACH } },
+          update: { phase: TeamAccessPhase.FULL, status: TeamAccessStatus.ACTIVE },
+          create: {
+            clubId, teamId, userId: coachUserId, role: TeamRole.HEAD_COACH,
+            phase: TeamAccessPhase.FULL, status: TeamAccessStatus.ACTIVE,
+          },
+        })
+        // One place per person: a head is not also an assistant.
+        await tx.teamAccess.updateMany({
+          where: { teamId, userId: coachUserId, role: TeamRole.ASSISTANT_COACH, status: { in: live } },
+          data: { status: TeamAccessStatus.REVOKED },
+        })
+      } else if (input.slot === 'ASSISTANT_COACH') {
+        await tx.teamAccess.updateMany({
+          where: { teamId, userId: coachUserId, role: TeamRole.HEAD_COACH, status: { in: live } },
+          data: { status: TeamAccessStatus.REVOKED },
+        })
+        await tx.teamAccess.upsert({
+          where: { teamId_userId_role: { teamId, userId: coachUserId, role: TeamRole.ASSISTANT_COACH } },
+          update: { phase: TeamAccessPhase.FULL, status: TeamAccessStatus.ACTIVE },
+          create: {
+            clubId, teamId, userId: coachUserId, role: TeamRole.ASSISTANT_COACH,
+            phase: TeamAccessPhase.FULL, status: TeamAccessStatus.ACTIVE,
+          },
+        })
+      } else {
+        await tx.teamAccess.updateMany({
+          where: {
+            teamId, userId: coachUserId, status: { in: live },
+            role: { in: [TeamRole.HEAD_COACH, TeamRole.ASSISTANT_COACH] },
+          },
+          data: { status: TeamAccessStatus.REVOKED },
+        })
+      }
+      return [...new Set([coachUserId, ...revoked])]
+    })
+    for (const userId of affected) {
+      this.eventEmitter?.emit('realtime.access.changed', { userId })
+    }
     return this.getTeamCoachAssignments(teamId)
   }
 

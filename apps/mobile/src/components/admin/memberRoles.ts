@@ -80,23 +80,3 @@ export function canChangeOffices(
 export function officeIsLocked(viewerRole: string | null | undefined, office: string): boolean {
   return viewerRole !== MembershipRole.OWNER && CRITICAL_OFFICES.has(office)
 }
-
-export type TeamCoaches = { headUserId: string | null; assistantUserIds: string[] }
-
-/**
- * The full coach list to send for a team after one person is given a slot or
- * removed. The API replaces the whole list, so everyone already there is kept.
- * `slot: null` removes the person from the team.
- */
-export function nextCoachAssignments(
-  current: TeamCoaches,
-  userId: string,
-  slot: CoachSlot | null,
-): { headCoachUserId: string | null; assistantCoachUserIds: string[] } {
-  let head = current.headUserId
-  let assistants = current.assistantUserIds.filter((id) => id !== userId)
-  if (head === userId) head = null
-  if (slot === 'HEAD_COACH') head = userId
-  if (slot === 'ASSISTANT_COACH') assistants = [...assistants, userId]
-  return { headCoachUserId: head, assistantCoachUserIds: assistants }
-}

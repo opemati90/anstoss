@@ -35,6 +35,15 @@ export const createHierarchicalTeamSchema = z.object({
   headCoachUserId: z.string().min(1).optional(),
 })
 
+/**
+ * Give one person, or take away, a coaching place on a team. Unlike
+ * updateTeamCoachAssignmentsSchema it never carries the whole list, so two
+ * admins changing different coaches at once cannot undo each other.
+ */
+export const setTeamCoachSlotSchema = z.object({
+  slot: z.enum(['HEAD_COACH', 'ASSISTANT_COACH']).nullable(),
+})
+
 export const updateTeamCoachAssignmentsSchema = z
   .object({
     headCoachUserId: z.string().min(1).nullable().optional(),
@@ -379,6 +388,7 @@ export type CreateClubInput = z.infer<typeof createClubSchema>
 export type CreateTeamInput = z.infer<typeof createTeamSchema>
 export type CreateTeamGroupInput = z.infer<typeof createTeamGroupSchema>
 export type CreateHierarchicalTeamInput = z.infer<typeof createHierarchicalTeamSchema>
+export type SetTeamCoachSlotInput = z.infer<typeof setTeamCoachSlotSchema>
 export type UpdateTeamCoachAssignmentsInput = z.infer<typeof updateTeamCoachAssignmentsSchema>
 export type UpdateMembershipRoleInput = z.infer<typeof updateMembershipRoleSchema>
 export type UpdateOperationalRolesInput = z.infer<typeof updateOperationalRolesSchema>

@@ -7,6 +7,7 @@ import {
   rotateTeamDutySchema,
   trialDecisionSchema,
   updateGuardianRelationshipSchema,
+  setTeamCoachSlotSchema,
   updateTeamCoachAssignmentsSchema,
   updateTeamDutySchema,
   updateInjuryReportSchema,
@@ -61,6 +62,20 @@ export class TeamsController {
   ) {
     const data = updateTeamCoachAssignmentsSchema.parse(body)
     return this.teamsService.updateTeamCoachAssignments(clubId, teamId, user.id, data)
+  }
+
+  /** One coach on or off a team; never sends the whole list (no lost updates). */
+  @Post('teams/:teamId/coaches/:coachUserId')
+  @RateLimit('write')
+  async setTeamCoachSlot(
+    @Param('clubId') clubId: string,
+    @Param('teamId') teamId: string,
+    @Param('coachUserId') coachUserId: string,
+    @CurrentUser() user: { id: string },
+    @Body() body: unknown,
+  ) {
+    const data = setTeamCoachSlotSchema.parse(body)
+    return this.teamsService.setTeamCoachSlot(clubId, teamId, user.id, coachUserId, data)
   }
 
   @Get('teams/:teamId/family-access')
