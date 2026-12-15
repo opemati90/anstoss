@@ -536,4 +536,51 @@ describe('InvitesService campaign identity binding', () => {
     expect(tx.joinRequest.upsert).not.toHaveBeenCalled()
     expect(tx.inviteRedemption.findUnique).toHaveBeenCalled()
   })
+
+  it('prompts the club admins when someone asks to join with the team code', async () => {
+    const campaign = {
+      id: 'campaign-1',
+      clubId: 'club-1',
+      teamId: 'team-1',
+      type: 'APPROVAL_REQUIRED',
+      role: TeamRole.PLAYER,
+      recipientEmail: null,
+      status: 'ACTIVE',
+      expiresAt: new Date(Date.now() + 60_000),
+      useCount: 0,
+      maxUses: 10,
+      club: { name: 'FC Test' },
+      team: {},
+    }
+    const tx = {
+      $executeRaw: jest.fn().mockResolvedValue(1),
+      user: { findMany: jest.fn().mockResolvedValue([{ id: 'joiner-1' }]) },
+      inviteCampaign: { findUnique: jest.fn().mockResolvedValue(campaign), update: jest.fn() },
+      inviteRedemption: { findUnique: jest.fn().mockResolvedValue(null), create: jest.fn() },
+      parentalConsent: { findFirst: jest.fn().mockResolvedValue(null) },
+      joinRequest: { findUnique: jest.fn().mockResolvedValue(null), upsert: jest.fn().mockResolvedValue({ id: 'jr-1' }) },
+      membership: { findUnique: jest.fn().mockResolvedValue(null), findFirst: jest.fn().mockResolvedValue(null) },
+      teamAccess: { findFirst: jest.fn().mockResolvedValue(null) },
+    }
+    const prisma = {
+      inviteCampaign: { findUnique: jest.fn().mockResolvedValue(campaign) },
+      user: {
+        findUnique: jest.fn().mockResolvedValue({ email: 'adult@example.com', dateOfBirth: new Date('1990-01-01'), name: 'Ada' }),
+      },
+      membership: { findMany: jest.fn().mockResolvedValue([{ userId: 'owner-1' }, { userId: 'admin-1' }]) },
+      $transaction: jest.fn(async (callback: (client: typeof tx) => unknown) => callback(tx)),
+    }
+    const push = { sendToUserLocalized: jest.fn().mockResolvedValue(undefined) }
+    const service = new InvitesService(prisma as never, {} as never, {} as never, undefined, push as never)
+
+    await expect(service.redeemCampaign('TEAM1234', 'joiner-1')).resolves.toMatchObject({ status: 'PENDING' })
+    expect(push.sendToUserLocalized).toHaveBeenCalledTimes(2)
+    expect(push.sendToUserLocalized).toHaveBeenCalledWith(
+      'owner-1',
+      'JOIN_REQUEST',
+      expect.objectContaining({ clubName: 'FC Test' }),
+      expect.objectContaining({ type: 'join_request', clubId: 'club-1', requestId: 'jr-1' }),
+      { clubId: 'club-1' },
+    )
+  })
 })

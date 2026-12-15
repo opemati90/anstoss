@@ -817,6 +817,11 @@ const base = {
       "L'accesso da allenatore e admin avviene tramite inviti o configurazione del club, non tramite richiesta di accesso.",
   },
   pendingRequests: {
+    approveAll: "Accetta tutti ({{count}})",
+    approveAllConfirmTitle: "Accettare {{count}} richieste?",
+    approveAllConfirmBody: "Tutti in attesa entrano nel club con il ruolo richiesto.",
+    approveAllPartialTitle: "Non tutti sono stati accettati",
+    approveAllPartialBody: "{{count}} richiesta/e richiedono ancora attenzione, ad esempio il consenso di un genitore. Restano nell’elenco.",
     title: 'Richieste di accesso',
     subtitle: 'Esamina le richieste in sospeso',
     empty: 'Nessuna richiesta di accesso in sospeso.',

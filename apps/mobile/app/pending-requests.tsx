@@ -23,6 +23,7 @@ import { LoadingBoundary } from '../src/components/LoadingBoundary'
 import { ErrorBoundary } from '../src/components/ErrorBoundary'
 import { RosterSkeleton } from '../src/components/Skeleton'
 import {
+  Button,
   Icon,
   ListRow,
   Screen,
@@ -122,6 +123,55 @@ export default function PendingRequestsScreen() {
     }
   }
 
+  const [bulkRunning, setBulkRunning] = useState(false)
+
+  /**
+   * Accept everyone waiting, one request at a time through the normal approval
+   * (each one still passes its own checks, e.g. a parent's consent for a
+   * minor). Anyone who could not be accepted stays in the list.
+   */
+  const approveAll = () => {
+    if (!clubId || bulkRunning || requests.length === 0) return
+    const batch = [...requests]
+    Alert.alert(
+      t('pendingRequests.approveAllConfirmTitle', { count: batch.length }),
+      t('pendingRequests.approveAllConfirmBody'),
+      [
+        { text: t('common.cancel'), style: 'cancel' },
+        {
+          text: t('pendingRequests.approveAll', { count: batch.length }),
+          onPress: () => {
+            void (async () => {
+              setBulkRunning(true)
+              let failed = 0
+              for (const request of batch) {
+                setProcessingId(request.id)
+                try {
+                  await api(`/clubs/${clubId}/join-requests/${request.id}/approve`, {
+                    method: 'POST',
+                    body: { revision: request.revision },
+                  })
+                  setRequests((prev) => prev.filter((r) => r.id !== request.id))
+                } catch {
+                  failed += 1
+                }
+              }
+              setProcessingId(null)
+              setBulkRunning(false)
+              if (failed > 0) {
+                Alert.alert(
+                  t('pendingRequests.approveAllPartialTitle'),
+                  t('pendingRequests.approveAllPartialBody', { count: failed }),
+                )
+                void fetchRequests()
+              }
+            })()
+          },
+        },
+      ],
+    )
+  }
+
   const handleAction = (request: JoinRequestItem, action: 'approve' | 'reject') => {
     if (action === 'reject') {
       Alert.alert(
@@ -181,6 +231,19 @@ export default function PendingRequestsScreen() {
                 />
               }
             >
+              {requests.length > 1 ? (
+                <View style={styles.bulk}>
+                  <Button
+                    label={t('pendingRequests.approveAll', { count: requests.length })}
+                    variant="filled"
+                    fullWidth
+                    loading={bulkRunning}
+                    disabled={bulkRunning || processingId !== null}
+                    onPress={approveAll}
+                    testID="pending-requests-approve-all"
+                  />
+                </View>
+              ) : null}
               <SectionGroup
                 header={t('pendingRequests.sectionHeader', {
                   defaultValue: 'Awaiting your review',
@@ -449,6 +512,7 @@ function Fact({ label, value, tabular }: { label: string; value: string | null; 
 }
 
 const styles = StyleSheet.create({
+  bulk: { paddingHorizontal: space.md, paddingBottom: space.md },
   content: {
     paddingTop: space.md,
     paddingBottom: space['3xl'] + space.lg,

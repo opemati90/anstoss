@@ -817,6 +817,11 @@ const base = {
       'L’accès entraîneur et administrateur passe par une invitation ou la création du club, pas par une demande.',
   },
   pendingRequests: {
+    approveAll: "Tout accepter ({{count}})",
+    approveAllConfirmTitle: "Accepter {{count}} demandes ?",
+    approveAllConfirmBody: "Toutes les personnes en attente rejoignent le club avec le rôle demandé.",
+    approveAllPartialTitle: "Tout le monde n’a pas pu être accepté",
+    approveAllPartialBody: "{{count}} demande(s) demandent encore un examen, par exemple l’accord d’un parent. Elles restent dans la liste.",
     title: 'Demandes d’adhésion',
     subtitle: 'Examiner les demandes en attente',
     empty: 'Aucune demande d’adhésion en attente.',

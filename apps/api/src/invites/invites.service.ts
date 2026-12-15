@@ -444,7 +444,8 @@ export class InvitesService {
       throw new InviteRecipientMismatchError('This invitation belongs to another email address')
     }
 
-    return tenantContext.run({ clubId: campaign.clubId, userId }, () =>
+    const pending: { requestId?: string } = {}
+    const outcome = await tenantContext.run({ clubId: campaign.clubId, userId }, () =>
       this.prisma.$transaction(async (tx) => {
         await this.lockActiveUsers(tx, [userId])
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`invite-campaign:${campaign.id}`}))`
@@ -549,8 +550,9 @@ export class InvitesService {
               code: 'ALREADY_MEMBER',
             })
           }
-          await tx.joinRequest.upsert({
+          const pendingRow = await tx.joinRequest.upsert({
             where: { clubId_userId: { clubId: current.clubId, userId } },
+            select: { id: true },
             create: {
               clubId: current.clubId,
               userId,
@@ -568,6 +570,7 @@ export class InvitesService {
               revision: { increment: 1 },
             },
           })
+          pending.requestId = pendingRow.id
           result = { status: 'PENDING', clubId: current.clubId, teamId: current.teamId }
         }
 
@@ -585,6 +588,35 @@ export class InvitesService {
         return result
       }),
     )
+    // Someone asked to join through the team code: prompt the club's admins,
+    // the same push and Notifications entry as any other join request.
+    if (outcome?.status === 'PENDING' && pending.requestId) {
+      await this.notifyAdminsOfJoinRequest(campaign.clubId, campaign.club.name, userId, pending.requestId)
+    }
+    return outcome
+  }
+
+  private async notifyAdminsOfJoinRequest(clubId: string, clubName: string, userId: string, requestId: string) {
+    try {
+      const [admins, requester] = await Promise.all([
+        this.prisma.membership.findMany({
+          where: { clubId, role: { in: ['OWNER', 'ADMIN'] } },
+          select: { userId: true },
+        }),
+        this.prisma.user.findUnique({ where: { id: userId }, select: { name: true } }),
+      ])
+      for (const admin of admins) {
+        void this.push?.sendToUserLocalized(
+          admin.userId,
+          'JOIN_REQUEST',
+          { userName: requester?.name || 'Jemand', clubName },
+          { type: 'join_request', clubId, requestId, actorName: requester?.name || '' },
+          { clubId },
+        )
+      }
+    } catch {
+      // The request itself is saved; a failed prompt must not undo joining.
+    }
   }
 
   async redeem(code: string, userId: string, input: RedeemInviteInput = {}) {

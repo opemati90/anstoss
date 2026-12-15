@@ -78,4 +78,34 @@ describe('pending-requests — states adoption', () => {
       })
     })
   })
+
+  it('accepts everyone at once and keeps anyone who could not be accepted', async () => {
+    const { Alert } = require('react-native')
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation((...args: unknown[]) => {
+      const buttons = args[2] as Array<{ onPress?: () => void }> | undefined
+      buttons?.[1]?.onPress?.()
+    })
+    const person = (id: string, name: string, revision: number) => ({
+      id, role: 'PLAYER', message: null, status: 'PENDING', revision,
+      createdAt: '2026-12-15T12:00:00.000Z', user: { id: `u-${id}`, name, email: `${id}@example.com` },
+    })
+    mockApi
+      .mockResolvedValueOnce([person('jr-1', 'Mara', 1), person('jr-2', 'Leo', 2), person('jr-3', 'Ben', 3)])
+      .mockResolvedValueOnce({ status: 'APPROVED' })
+      .mockRejectedValueOnce(new Error('needs consent'))
+      .mockResolvedValueOnce({ status: 'APPROVED' })
+      .mockResolvedValue([person('jr-2', 'Leo', 2)])
+
+    const screen = render(<PendingRequestsScreen />)
+    fireEvent.press(await screen.findByTestId('pending-requests-approve-all'))
+
+    await waitFor(() => expect(alert).toHaveBeenCalledWith('pendingRequests.approveAllPartialTitle', 'pendingRequests.approveAllPartialBody'))
+    const approvals = mockApi.mock.calls.filter(([path]) => String(path).endsWith('/approve'))
+    expect(approvals.map(([path, init]) => [path, init.body.revision])).toEqual([
+      ['/clubs/c1/join-requests/jr-1/approve', 1],
+      ['/clubs/c1/join-requests/jr-2/approve', 2],
+      ['/clubs/c1/join-requests/jr-3/approve', 3],
+    ])
+    alert.mockRestore()
+  })
 })

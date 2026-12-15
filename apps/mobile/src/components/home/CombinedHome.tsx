@@ -313,7 +313,7 @@ export function CombinedHome({ clubId, teamId, hats, onRefreshStateChange }: Com
                   defaultValue: '{{count}} join requests',
                   count: joinCount,
                 })}
-                onPress={() => router.push('/notifications' as never)}
+                onPress={() => router.push('/pending-requests' as never)}
               />
             ) : null}
             {duesCount > 0 ? (

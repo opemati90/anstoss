@@ -817,6 +817,11 @@ const base = {
       'Coaches and club admins join by invitation or through club setup, not with a join request.',
   },
   pendingRequests: {
+    approveAll: "Accept all ({{count}})",
+    approveAllConfirmTitle: "Accept {{count}} requests?",
+    approveAllConfirmBody: "Everyone waiting joins the club with the role they asked for.",
+    approveAllPartialTitle: "Not everyone could be accepted",
+    approveAllPartialBody: "{{count}} request(s) still need a look, for example a parent’s consent. They stay in the list.",
     title: 'Join requests',
     subtitle: 'Review pending requests',
     empty: 'No pending join requests.',

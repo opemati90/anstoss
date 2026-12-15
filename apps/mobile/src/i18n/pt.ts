@@ -804,6 +804,11 @@ const base = {
       'O acesso de treinador e de administrador do clube é feito por convite ou ao criar o clube, não por pedido de admissão.',
   },
   pendingRequests: {
+    approveAll: "Aceitar todos ({{count}})",
+    approveAllConfirmTitle: "Aceitar {{count}} pedidos?",
+    approveAllConfirmBody: "Todos os que esperam entram no clube com a função pedida.",
+    approveAllPartialTitle: "Nem todos foram aceites",
+    approveAllPartialBody: "{{count}} pedido(s) ainda precisam de atenção, por exemplo o consentimento de um pai. Ficam na lista.",
     title: 'Pedidos de admissão',
     subtitle: 'Analisa os pedidos pendentes',
     empty: 'Sem pedidos de admissão pendentes.',

@@ -814,6 +814,11 @@ const base = {
       'Trainer und Vereinsverantwortliche bekommen ihren Zugang per Einladung oder legen den Verein selbst an.',
   },
   pendingRequests: {
+    approveAll: "Alle annehmen ({{count}})",
+    approveAllConfirmTitle: "{{count}} Anfragen annehmen?",
+    approveAllConfirmBody: "Alle Wartenden kommen mit der gewünschten Rolle in den Verein.",
+    approveAllPartialTitle: "Nicht alle konnten angenommen werden",
+    approveAllPartialBody: "{{count}} Anfrage(n) brauchen noch einen Blick, z. B. die Zustimmung der Eltern. Sie bleiben in der Liste.",
     title: 'Beitrittsanfragen',
     subtitle: 'Offene Anfragen prüfen',
     empty: 'Keine offenen Beitrittsanfragen.',

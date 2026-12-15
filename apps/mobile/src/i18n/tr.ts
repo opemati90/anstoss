@@ -855,6 +855,11 @@ const base = {
       'Antrenörler ve kulüp yöneticileri katılım isteği göndermez; erişimi davetle veya kulübü kurarak alır.',
   },
   pendingRequests: {
+    approveAll: "Tümünü kabul et ({{count}})",
+    approveAllConfirmTitle: "{{count}} isteği kabul et?",
+    approveAllConfirmBody: "Bekleyen herkes istediği rolle kulübe katılır.",
+    approveAllPartialTitle: "Herkes kabul edilemedi",
+    approveAllPartialBody: "{{count}} istek hâlâ incelenmeli, örneğin ebeveyn onayı. Listede kalırlar.",
     title: 'Katılım istekleri',
     subtitle: 'Bekleyen istekleri incele',
     empty: 'Bekleyen katılım isteği yok.',
