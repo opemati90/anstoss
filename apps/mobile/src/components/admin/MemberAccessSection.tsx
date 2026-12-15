@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import { Alert } from 'react-native'
 import { useTranslation } from 'react-i18next'
 import { ClubOperationalRole, MembershipRole } from '@anstoss/shared'
@@ -11,6 +11,7 @@ import { MultiSelectSheet } from '../MultiSelectSheet'
 import { adminActionErrorKey } from './adminActions'
 import {
   availableRoleChanges,
+  CRITICAL_OFFICES,
   canChangeOffices,
   coachTeamsOf,
   nextCoachAssignments,
@@ -66,6 +67,8 @@ export function MemberAccessSection({ clubId, summary, onChanged }: Props) {
   const [sheet, setSheet] = useState<Sheet>(null)
   const [teams, setTeams] = useState<TeamOption[] | null>(null)
   const [busy, setBusy] = useState(false)
+  // A ref, not state: two taps in the same frame must not both start a change.
+  const inFlight = useRef(false)
 
   const coachTeams = useMemo(() => coachTeamsOf(summary.teams), [summary.teams])
   const isStaff = STAFF_MEMBERSHIP_ROLES.has(summary.role)
@@ -76,7 +79,12 @@ export function MemberAccessSection({ clubId, summary, onChanged }: Props) {
     memberRole: summary.role,
     coachesATeam: coachTeams.length > 0,
   })
-  const officesAllowed = canChangeOffices(viewerRole, summary.role)
+  // The API refuses an admin's change for anyone who holds treasurer or
+  // secretary (it must be sent and may not be), so only the owner can edit them.
+  const holdsCriticalOffice = summary.operationalRoles.some((office) => CRITICAL_OFFICES.has(office))
+  const officesAllowed =
+    canChangeOffices(viewerRole, summary.role) &&
+    !(viewerRole !== MembershipRole.OWNER && holdsCriticalOffice)
   const isAdminViewer = viewerRole === MembershipRole.OWNER || viewerRole === MembershipRole.ADMIN
   const isSelf = user?.id === summary.userId
   // Coaching and club roles are changed on the person, never on yourself or
@@ -96,7 +104,7 @@ export function MemberAccessSection({ clubId, summary, onChanged }: Props) {
     [t],
   )
 
-  const loadTeams = useCallback(async (): Promise<TeamOption[] | null> => {
+  const loadTeams = useCallback(async (silent = false): Promise<TeamOption[] | null> => {
     try {
       const groups = await api<TeamGroupResponse[]>(`/clubs/${clubId}/team-groups`)
       const flat = (Array.isArray(groups) ? groups : []).flatMap((group) =>
@@ -111,15 +119,17 @@ export function MemberAccessSection({ clubId, summary, onChanged }: Props) {
       setTeams(flat)
       return flat
     } catch {
-      Alert.alert(t('common.error'), t('memberAccess.loadTeamsError'))
+      if (!silent) Alert.alert(t('common.error'), t('memberAccess.loadTeamsError'))
       return null
     }
   }, [clubId, t])
 
   const openTeamPicker = async (promote: boolean) => {
-    if (busy) return
+    if (inFlight.current) return
+    inFlight.current = true
     setBusy(true)
     const loaded = await loadTeams()
+    inFlight.current = false
     setBusy(false)
     if (!loaded) return
     if (loaded.length === 0) {
@@ -137,6 +147,8 @@ export function MemberAccessSection({ clubId, summary, onChanged }: Props) {
 
   const changeRole = async (role: MembershipRole) => {
     setSheet(null)
+    if (inFlight.current) return
+    inFlight.current = true
     setBusy(true)
     try {
       await patchRole(role)
@@ -149,12 +161,15 @@ export function MemberAccessSection({ clubId, summary, onChanged }: Props) {
     } catch (error) {
       fail(error)
     } finally {
+      inFlight.current = false
       setBusy(false)
     }
   }
 
   const assign = async (team: TeamOption, slot: CoachSlot | null, promote: boolean) => {
     setSheet(null)
+    if (inFlight.current) return
+    inFlight.current = true
     setBusy(true)
     let roleChanged = false
     try {
@@ -165,9 +180,15 @@ export function MemberAccessSection({ clubId, summary, onChanged }: Props) {
       // Read the team again so a change made meanwhile is not overwritten:
       // the API replaces the whole coach list, so a stale or missing list
       // would remove the team's other coaches. Never guess: stop instead.
-      const fresh = (await loadTeams())?.find((candidate) => candidate.id === team.id)
+      const fresh = (await loadTeams(roleChanged))?.find((candidate) => candidate.id === team.id)
       if (!fresh) {
-        if (roleChanged) onChanged()
+        if (roleChanged) {
+          // The role is already changed; say so, so the admin can finish the team step.
+          onChanged()
+          Alert.alert(t('common.error'), t('memberAccess.errorPartial'))
+        } else {
+          Alert.alert(t('common.error'), t('memberAccess.loadTeamsError'))
+        }
         return
       }
       await saveCoaches(
@@ -187,12 +208,20 @@ export function MemberAccessSection({ clubId, summary, onChanged }: Props) {
         fail(error)
       }
     } finally {
+      inFlight.current = false
       setBusy(false)
     }
   }
 
   const saveOffices = async (offices: ClubOperationalRole[]) => {
     setSheet(null)
+    // The API accepts at most four offices per person.
+    if (offices.length > 4) {
+      Alert.alert(t('common.error'), t('aufgaben.errorInvalid'))
+      return
+    }
+    if (inFlight.current) return
+    inFlight.current = true
     setBusy(true)
     try {
       await api(`/clubs/${clubId}/members/${summary.userId}/operational-roles`, {
@@ -203,6 +232,7 @@ export function MemberAccessSection({ clubId, summary, onChanged }: Props) {
     } catch (error) {
       fail(error)
     } finally {
+      inFlight.current = false
       setBusy(false)
     }
   }
@@ -329,9 +359,11 @@ export function MemberAccessSection({ clubId, summary, onChanged }: Props) {
             label: slotLabel('HEAD_COACH'),
             value: 'HEAD_COACH',
             description:
-              sheet?.kind === 'slot' && sheet.team.headName && sheet.team.headUserId !== summary.userId
-                ? t('memberAccess.replaces', { name: sheet.team.headName })
-                : t('memberAccess.noHeadYet'),
+              sheet?.kind !== 'slot' || sheet.team.headUserId === summary.userId
+                ? undefined
+                : sheet.team.headName
+                  ? t('memberAccess.replaces', { name: sheet.team.headName })
+                  : t('memberAccess.noHeadYet'),
           },
           { label: slotLabel('ASSISTANT_COACH'), value: 'ASSISTANT_COACH' },
         ]}

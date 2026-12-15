@@ -200,4 +200,61 @@ describe('MemberAccessSection', () => {
     fireEvent.press(await screen.findByTestId('opt:memberAccess.pickSlotTitle:HEAD_COACH'))
     await waitFor(() => expect(alert).toHaveBeenCalledWith('common.error', 'memberAccess.errorPartial'))
   })
+
+  it('does not offer offices to an admin for someone who holds treasurer or secretary', () => {
+    mockViewer = { id: 'admin', role: 'ADMIN' }
+    const held = render(
+      <MemberAccessSection clubId="c1" summary={summary({ operationalRoles: ['TREASURER'] })} onChanged={jest.fn()} />,
+    )
+    expect(held.queryByTestId('member-access-offices')).toBeNull()
+    mockViewer = { id: 'owner', role: 'OWNER' }
+    const owner = render(
+      <MemberAccessSection clubId="c1" summary={summary({ operationalRoles: ['TREASURER'] })} onChanged={jest.fn()} />,
+    )
+    expect(owner.getByTestId('member-access-offices')).toBeTruthy()
+  })
+
+  it('says the role already changed when the team cannot be re-read after promoting', async () => {
+    const { Alert } = require('react-native')
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined)
+    mockApi.mockResolvedValueOnce(groups)
+    const onChanged = jest.fn()
+    const screen = render(<MemberAccessSection clubId="c1" summary={summary()} onChanged={onChanged} />)
+    fireEvent.press(screen.getByTestId('member-access-assign-team'))
+    fireEvent.press(await screen.findByTestId('opt:memberAccess.pickTeamTitle:t1'))
+    mockApi.mockReset()
+    mockApi.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('offline'))
+    fireEvent.press(await screen.findByTestId('opt:memberAccess.pickSlotTitle:ASSISTANT_COACH'))
+    await waitFor(() => expect(alert).toHaveBeenCalledWith('common.error', 'memberAccess.errorPartial'))
+    expect(onChanged).toHaveBeenCalled()
+    expect(mockApi).not.toHaveBeenCalledWith(expect.stringContaining('/coaches'), expect.anything())
+  })
+
+  it('refuses more than four offices instead of sending a request the API rejects', async () => {
+    const { Alert } = require('react-native')
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined)
+    const screen = render(
+      <MemberAccessSection
+        clubId="c1"
+        summary={summary({ operationalRoles: ['SECRETARY', 'TREASURER', 'CAPTAIN', 'BOARD_MEMBER'] })}
+        onChanged={jest.fn()}
+      />,
+    )
+    fireEvent.press(screen.getByTestId('member-access-offices'))
+    fireEvent.press(await screen.findByTestId('offices-save-add-captain')) // adds a fifth
+    expect(alert).toHaveBeenCalledWith('common.error', 'aufgaben.errorInvalid')
+    expect(mockApi).not.toHaveBeenCalled()
+  })
+
+  it('ignores a second tap while a change is running', async () => {
+    let release: () => void = () => undefined
+    mockApi.mockImplementation(() => new Promise<void>((resolve) => { release = resolve }))
+    const screen = render(<MemberAccessSection clubId="c1" summary={summary({ role: 'COACH' })} onChanged={jest.fn()} />)
+    fireEvent.press(screen.getByTestId('member-access-role'))
+    const option = await screen.findByTestId('opt:clubStaff.roleChoiceTitle:PLAYER')
+    fireEvent.press(option)
+    fireEvent.press(option)
+    expect(mockApi).toHaveBeenCalledTimes(1)
+    release()
+  })
 })
