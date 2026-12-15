@@ -19,6 +19,8 @@ import { ErrorState } from '../ErrorState'
 import { space } from '../../theme/tokens'
 import { formatMoney, formatShortDate } from './adminFormat'
 import { COMPLIANCE_FEATURE_ENABLED } from '../../launchFeatures'
+import { useAuth } from '../../context/AuthContext'
+import { MemberAccessSection } from './MemberAccessSection'
 
 export type MemberSheetProps = {
   clubId: string
@@ -39,13 +41,16 @@ export type MemberSheetProps = {
 export function MemberSheet({ clubId, userId, visible, onClose, onChanged, onRemove }: MemberSheetProps) {
   const { t } = useTranslation()
   const insets = useSafeAreaInsetsSafe()
+  const { user, activeClub } = useAuth()
+  const viewerIsAdmin = activeClub?.role === 'OWNER' || activeClub?.role === 'ADMIN'
   const [summary, setSummary] = useState<AdminMemberSummary | null>(null)
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [busy, setBusy] = useState<ComplianceKind | null>(null)
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (silent = false) => {
     if (!userId) return
-    setStatus('loading')
+    // A silent reload keeps the sheet (and any sheet opened from it) in place.
+    if (!silent) setStatus('loading')
     try {
       const data = await api<AdminMemberSummary>(`/clubs/${clubId}/members/${userId}/admin-summary`)
       if (!data || typeof data !== 'object' || !('userId' in data)) {
@@ -55,7 +60,7 @@ export function MemberSheet({ clubId, userId, visible, onClose, onChanged, onRem
       setSummary(data)
       setStatus('ready')
     } catch {
-      setStatus('error')
+      if (!silent) setStatus('error')
     }
   }, [clubId, userId])
 
@@ -125,6 +130,9 @@ export function MemberSheet({ clubId, userId, visible, onClose, onChanged, onRem
           </View>
 
           <SectionGroup header={t('verein.memberSheet.membership')}>
+            {/* Admins change the role in "Rollen & Zugriff" below; this read-only
+                row stays for the admin's own sheet. */}
+            {viewerIsAdmin && user?.id !== summary.userId ? null : (
             <ListRow
               title={t('verein.memberSheet.role')}
               right={
@@ -138,6 +146,7 @@ export function MemberSheet({ clubId, userId, visible, onClose, onChanged, onRem
                 </Text>
               }
             />
+            )}
             <ListRow
               title={t('verein.memberSheet.team')}
               subtitle={
@@ -168,6 +177,15 @@ export function MemberSheet({ clubId, userId, visible, onClose, onChanged, onRem
               }
             />
           </SectionGroup>
+
+          <MemberAccessSection
+            clubId={clubId}
+            summary={summary}
+            onChanged={() => {
+              void load(true)
+              onChanged?.()
+            }}
+          />
 
           <SectionGroup header={t('verein.memberSheet.financeAndData')}>
             <ListRow
