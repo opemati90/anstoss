@@ -15,6 +15,7 @@ import { useTranslation } from 'react-i18next'
 import { useAuth } from '../src/context/AuthContext'
 import { usePushContext } from '../src/components/PushNotificationProvider'
 import { useClubColors } from '../src/context/ClubThemeContext'
+import { TEXT_WHITE } from '../src/theme/colors'
 import { api, ApiError } from '../src/api/client'
 import { ModalHeader } from '../src/components/ModalHeader'
 import {
@@ -489,9 +490,9 @@ export default function EventDetailScreen() {
                       value={reminderOn}
                       disabled={reminderSaving}
                       onValueChange={(value) => void toggleReminder(value)}
-                      trackColor={{ true: c.accent, false: c.borderStrong }}
-                      thumbColor={reminderOn ? c.onAccent : c.textSecondary}
-                      ios_backgroundColor={c.borderStrong}
+                      trackColor={{ true: c.accent, false: c.borderControl }}
+                      thumbColor={reminderOn ? c.onAccent : TEXT_WHITE}
+                      ios_backgroundColor={c.borderControl}
                       accessibilityLabel={t('eventFlow.detail.remindMe')}
                       accessibilityState={{ checked: reminderOn, disabled: reminderSaving, busy: reminderSaving }}
                       testID="event-reminder-toggle"

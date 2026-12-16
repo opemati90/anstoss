@@ -159,6 +159,7 @@ export function openNotificationTarget(data: NotificationTarget, ensureClub: () 
             id: data.channelId,
             kind: 'channel',
             ...(data.teamId ? { teamId: data.teamId } : {}),
+            ...(data.messageId ? { messageId: data.messageId } : {}),
           },
         } as never)
       } else {

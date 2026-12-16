@@ -70,6 +70,8 @@ type Props = {
   canShareLineup?: boolean
   /** Bottom safe-area inset to keep the composer above the home indicator. */
   bottomInset?: number
+  /** A message to scroll to and highlight once history is in (from a push tap). */
+  focusMessageId?: string | null
   /** Search is opened from the header; ChatScreen renders the field + results. */
   searchOpen?: boolean
   onCloseSearch?: () => void
@@ -102,6 +104,7 @@ export function ChatScreen({
   canShareLineup = false,
   bottomInset = 0,
   searchOpen = false,
+  focusMessageId = null,
   onCloseSearch,
   peer = null,
   onTypingChange,
@@ -300,6 +303,29 @@ export function ChatScreen({
     },
     [rows, stopFollowing],
   )
+
+  // Push tap on a reaction/reply: once history is in, scroll to that message.
+  // If it is older than the first page, page back a few times to find it.
+  const focusedRef = useRef<string | null>(null)
+  const focusPagesRef = useRef(0)
+  useEffect(() => {
+    if (!focusMessageId || !historyLoaded) return
+    const found = rows.some((row) => row.type === 'message' && row.message.id === focusMessageId)
+    // Fresh history can replace cached rows and drop the target: look again.
+    if (!found && focusedRef.current === focusMessageId) focusedRef.current = null
+    if (focusedRef.current === focusMessageId) return
+    if (found) {
+      const timer = setTimeout(() => {
+        focusedRef.current = focusMessageId
+        jumpTo(focusMessageId)
+      }, 450)
+      return () => clearTimeout(timer)
+    }
+    if (hasMore && !loadingHistory && focusPagesRef.current < 8) {
+      focusPagesRef.current += 1
+      loadMore()
+    }
+  }, [focusMessageId, hasMore, historyLoaded, jumpTo, loadMore, loadingHistory, rows])
 
   const readStateFor = useCallback(
     (message: ChatMessage): ReadState => {

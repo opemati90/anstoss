@@ -15,6 +15,7 @@ import { useTranslation } from 'react-i18next'
 import type { NotificationPreference } from '@anstoss/shared'
 import { useAuth } from '../src/context/AuthContext'
 import { useClubColors } from '../src/context/ClubThemeContext'
+import { TEXT_WHITE } from '../src/theme/colors'
 import { api } from '../src/api/client'
 import { ModalHeader } from '../src/components/ModalHeader'
 import { EmptyState } from '../src/components/EmptyState'
@@ -383,8 +384,9 @@ function ToggleRow({
         <Switch
           value={value}
           onValueChange={onToggle}
-          trackColor={{ false: c.borderDefault, true: `${color}80` }}
-          thumbColor={value ? color : c.surface}
+          trackColor={{ false: c.borderControl, true: `${color}80` }}
+          thumbColor={value ? color : TEXT_WHITE}
+          ios_backgroundColor={c.borderControl}
           accessibilityRole="switch"
           accessibilityLabel={label}
           accessibilityState={{ checked: value }}

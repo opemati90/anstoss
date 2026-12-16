@@ -23,7 +23,7 @@ import { space } from '../../src/theme/tokens'
  * opens the info screen; the body is the shared ChatScreen.
  */
 export default function ConversationScreen() {
-  const params = useLocalSearchParams<{ id: string; kind?: string; teamId?: string; title?: string }>()
+  const params = useLocalSearchParams<{ id: string; kind?: string; teamId?: string; title?: string; messageId?: string }>()
   const id = String(params.id ?? '')
   const kind: ConversationKind = params.kind === 'dm' ? 'dm' : 'channel'
   const { t } = useTranslation()
@@ -229,6 +229,7 @@ export default function ConversationScreen() {
         canCompose={canCompose}
         canShareLineup={canShareLineup}
         bottomInset={insets.bottom}
+        focusMessageId={params.messageId ? String(params.messageId) : null}
         searchOpen={searchOpen}
         onCloseSearch={() => setSearchOpen(false)}
         peer={
