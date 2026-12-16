@@ -38,6 +38,23 @@ const INBOX_UPDATE_COALESCE_MS = 1_500
 /** Reader lists for typing previews in the inbox are cached briefly. */
 const TYPING_READERS_TTL_MS = 30_000
 
+type ReactionRow = { emoji: string; userId: string }
+
+/** Same shape the live reaction events and serializeMessage send: one entry per emoji. */
+export function aggregateReactions(rows: ReactionRow[] | undefined) {
+  const byEmoji = new Map<string, Set<string>>()
+  for (const row of rows ?? []) {
+    const users = byEmoji.get(row.emoji) ?? new Set<string>()
+    users.add(row.userId)
+    byEmoji.set(row.emoji, users)
+  }
+  return Array.from(byEmoji.entries()).map(([emoji, users]) => ({
+    emoji,
+    userIds: Array.from(users),
+    count: users.size,
+  }))
+}
+
 /**
  * Socket.io gateway for team chat.
  *
@@ -982,6 +999,9 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect, On
         sender: {
           select: { id: true, name: true },
         },
+        // History must carry reactions too, or a reaction given before the
+        // chat was opened never shows (only live ones did).
+        reactions: { select: { emoji: true, userId: true } },
       },
       orderBy: { createdAt: 'desc' },
       take: CHAT.PAGE_SIZE,
@@ -996,7 +1016,10 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect, On
     return {
       event: 'history',
       data: {
-        messages: enriched.reverse(),
+        messages: enriched.reverse().map((message) => ({
+          ...message,
+          reactions: aggregateReactions((message as { reactions?: ReactionRow[] }).reactions),
+        })),
         hasMore: messages.length === CHAT.PAGE_SIZE,
       },
     }
