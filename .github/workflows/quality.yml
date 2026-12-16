@@ -124,7 +124,9 @@ jobs:
       JEST_DISABLE_WATCHMAN: 1
     services:
       postgres:
-        image: postgres:16
+        # Same official image, from AWS's public mirror: Docker Hub rate-limits
+        # anonymous pulls from shared CI runners.
+        image: public.ecr.aws/docker/library/postgres:16
         env:
           POSTGRES_USER: test
           POSTGRES_PASSWORD: test
