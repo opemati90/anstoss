@@ -239,6 +239,9 @@ const SECTION_LABELS = {
 }
 
 const PRIMARY_SECTION = {
+  clubs: 'players',
+  teams: 'players',
+  users: 'players',
   revenue: 'subscriptions',
   audit: 'health',
   support: 'health',
@@ -255,8 +258,35 @@ function currentSection() {
   return SECTIONS.includes(hash) ? hash : 'overview'
 }
 
+const PEOPLE_TABS = [
+  ['players', 'By club'],
+  ['users', 'All accounts'],
+  ['clubs', 'Clubs & claims'],
+  ['teams', 'Teams'],
+]
+
+function renderPeopleTabs(target) {
+  for (const [section] of PEOPLE_TABS) {
+    const page = document.querySelector(`.page[data-page="${section}"]`)
+    if (!page) continue
+    let bar = page.querySelector(':scope > .people-tabs')
+    if (!bar) {
+      bar = document.createElement('nav')
+      bar.className = 'people-tabs'
+      bar.setAttribute('aria-label', 'Clubs and people')
+      bar.innerHTML = PEOPLE_TABS.map(([id, label]) => `<a href="#/${id}" data-tab="${id}">${label}</a>`).join('')
+      page.prepend(bar)
+    }
+    bar.querySelectorAll('a').forEach((a) => {
+      if (a.dataset.tab === target) a.setAttribute('aria-current', 'page')
+      else a.removeAttribute('aria-current')
+    })
+  }
+}
+
 function navigate() {
   const target = currentSection()
+  renderPeopleTabs(target)
   const routeLabel = SECTION_LABELS[target] || 'Overview'
   const currentRoute = document.getElementById('current-route')
   if (currentRoute) currentRoute.textContent = routeLabel

@@ -522,3 +522,8 @@ html:has(.detail-dialog[open]) { overflow: hidden; }
 .people-members .people-actions:has(.people-confirm) { flex-wrap: wrap; }
 .panel > .lede + .plan-form { margin-top: 16px; }
 @media (max-width: 860px) { .people-actions { flex-wrap: wrap; } }
+
+.people-tabs { margin: 8px 0 20px; display: flex; gap: 6px; flex-wrap: wrap; }
+.people-tabs a { min-height: 40px; padding: 9px 16px; display: inline-flex; align-items: center; color: var(--muted); background: transparent; border: 1px solid var(--line); border-radius: 999px; font-size: 13px; font-weight: 700; text-decoration: none; }
+.people-tabs a:hover { color: var(--ink); border-color: var(--line-strong); }
+.people-tabs a[aria-current="page"] { color: var(--ink); background: var(--accent); border-color: var(--accent); }
