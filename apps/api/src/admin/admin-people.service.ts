@@ -286,6 +286,12 @@ export class AdminPeopleService {
       this.prisma.$transaction(async (tx) => {
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${user.id}))`
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`owner:${clubId}`}))`
+        const stillActive = await tx.user.findFirst({ where: { id: user.id, deletedAt: null }, select: { id: true } })
+        if (!stillActive) throw new NotFoundException({ code: 'NO_ACCOUNT', message: 'That account no longer exists.' })
+        const waiting = await tx.joinRequest.count({ where: { clubId, userId: user.id, status: 'PENDING' } })
+        if (waiting > 0) {
+          throw new ConflictException({ code: 'HAS_PENDING_REQUEST', message: 'They already asked to join. Approve their request from the Waiting to join list.' })
+        }
         const existing = await tx.membership.findUnique({ where: { userId_clubId: { userId: user.id, clubId } }, select: { role: true } })
         if (existing) throw new ConflictException({ code: 'ALREADY_MEMBER', message: 'That person is already in this club.' })
         if (input.teamId) {
@@ -308,11 +314,6 @@ export class AdminPeopleService {
             })
           }
         }
-        // An open request for this club is answered by joining.
-        await tx.joinRequest.updateMany({
-          where: { clubId, userId: user.id, status: 'PENDING' },
-          data: { status: 'APPROVED', reviewedAt: new Date() },
-        })
         await tx.auditLog.create({
           data: {
             clubId,

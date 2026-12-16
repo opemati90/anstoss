@@ -137,6 +137,15 @@ const actor: PlatformAdminActor = { id: null, email: 'ops@anstoss.io', name: 'Op
     expect(await db.membership.count({ where: { clubId, userId: ids.newbie } })).toBe(0)
   })
 
+  it('sends someone with a waiting request to the approve list instead of adding them', async () => {
+    await tenantContext.run({ clubId, userId: ids.newbie }, () =>
+      db.joinRequest.create({ data: { clubId, userId: ids.newbie, role: 'PLAYER', teamId, status: 'PENDING' } }),
+    )
+    await expect(service.addMember(clubId, { email: `${p}-newbie@example.com`, role: 'PLAYER' }, actor)).rejects.toMatchObject({ response: { code: 'HAS_PENDING_REQUEST' } })
+    expect(await db.membership.count({ where: { clubId, userId: ids.newbie } })).toBe(0)
+    await db.joinRequest.deleteMany({ where: { clubId, userId: ids.newbie } })
+  })
+
   it('does not add someone under 16 or without a birth date by email', async () => {
     await db.user.update({ where: { id: ids.newbie }, data: { dateOfBirth: new Date(Date.now() - 14 * 365.25 * 86400000) } })
     await expect(service.addMember(clubId, { email: `${p}-newbie@example.com`, role: 'PLAYER', teamId }, actor)).rejects.toMatchObject({ response: { code: 'NEEDS_CONSENT_FLOW' } })
