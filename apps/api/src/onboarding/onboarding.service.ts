@@ -239,10 +239,9 @@ export class OnboardingService {
         select: { id: true, clubId: true },
       })
       if (!team) throw new NotFoundException('Team not found for this code')
-      // 16 and over: in at once, like the shared player link. Under 16 keeps
-      // the request and guardian-consent path.
-      const joined = await this.invitesService?.joinTeamWithCode(userId, team)
-      if (joined) return joined
+      // A typed team code always goes through an admin-approved request.
+      // Instant join is switched off until it respects removals, youth teams
+      // and seat limits.
       await this.joinRequestsService.create(userId, team.clubId, {
         teamId: team.id,
         role: 'PLAYER',
