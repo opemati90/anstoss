@@ -1073,21 +1073,22 @@ async function loadPlans() {
       const key = `${plan.tier}:${plan.interval}:${plan.teamLimit}`
       latest.set(key, Math.max(latest.get(key) || 0, plan.version))
     }
-    tbody.innerHTML = rows.length
-      ? rows
-          .map(
-            (plan) => `
+    const availability = (plan) =>
+      !plan.publishedAt ? 'Unpublished' : plan.interval === 'SIX_MONTHS' || plan.version < latest.get(`${plan.tier}:${plan.interval}:${plan.teamLimit}`) || (plan.tier === 'PRO' && !catalogue.packages.some((entry) => entry.teams === plan.teamLimit)) ? 'Historical' : plan.stripePriceId ? 'Stripe price linked' : 'Complimentary access only'
+    const planRow = (plan) => `
         <tr>
           <td><strong>${esc(planLabel(plan.tier))}</strong></td>
           <td>${esc(planIntervalLabel(plan.interval))}</td>
           <td>${fmtCents(plan.priceCents)}</td>
           <td>${plan.teamLimit === 2147483647 ? 'Unlimited' : plan.teamLimit} teams · ${plan.playerLimit === 2147483647 ? 'Unlimited' : plan.playerLimit} players</td>
           <td>v${plan.version}</td>
-          <td>${!plan.publishedAt ? 'Unpublished' : plan.interval === 'SIX_MONTHS' || plan.version < latest.get(`${plan.tier}:${plan.interval}:${plan.teamLimit}`) || (plan.tier === 'PRO' && !catalogue.packages.some((entry) => entry.teams === plan.teamLimit)) ? 'Historical' : plan.stripePriceId ? 'Stripe price linked' : 'Complimentary access only'}</td>
-        </tr>`,
-          )
-          .join('')
-      : '<tr><td colspan="6" class="placeholder">No plan versions.</td></tr>'
+          <td>${availability(plan)}</td>
+        </tr>`
+    const current = rows.filter((plan) => !['Unpublished', 'Historical'].includes(availability(plan)))
+    const older = rows.filter((plan) => ['Unpublished', 'Historical'].includes(availability(plan)))
+    tbody.innerHTML = current.length ? current.map(planRow).join('') : '<tr><td colspan="6" class="placeholder">No plans can be given out right now.</td></tr>'
+    document.querySelector('#plans-history tbody').innerHTML = older.map(planRow).join('')
+    document.getElementById('plan-history-count').textContent = `(${older.length})`
     button.disabled = false
   } catch (err) {
     document.getElementById('plan-catalogue-summary').textContent = 'Could not load the shared catalogue. Refresh to retry; publishing is disabled.'

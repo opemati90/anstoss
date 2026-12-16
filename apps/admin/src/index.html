@@ -311,13 +311,50 @@
           <div>
             <h2>Plans & billing periods</h2>
             <p class="muted-line">
-              Verein uses the same prices and limits as the app and website. Publishing creates
-              a new version; existing grants and subscriptions keep their original definition.
-              A Stripe price is checked before linking. Publishing alone never charges a club.
+              The app is free to use right now, so these plans only matter for complimentary access and any older subscriptions. Only plans that can still be given out are listed; the rest is under Older versions.
             </p>
             <p class="muted-line" id="plan-catalogue-summary" role="status">Loading shared plan catalogue…</p>
           </div>
-          <form id="plan-form" class="toolbar plan-form" autocomplete="off">
+          <div class="table-wrap">
+            <table class="data-table" id="plans-table">
+              <thead>
+                <tr>
+                  <th>Tier</th>
+                  <th>Term</th>
+                  <th>Price</th>
+                  <th>Limits</th>
+                  <th>Version</th>
+                  <th>Availability</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr><td colspan="6" class="placeholder">Loading...</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="muted-line" id="plan-feedback" role="status"></p>
+          <details class="plan-more">
+            <summary>Older versions <span id="plan-history-count"></span></summary>
+            <div class="table-wrap">
+              <table class="data-table" id="plans-history">
+                <thead>
+                <tr>
+                  <th>Tier</th>
+                  <th>Term</th>
+                  <th>Price</th>
+                  <th>Limits</th>
+                  <th>Version</th>
+                  <th>Availability</th>
+                </tr>
+              </thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </details>
+          <details class="plan-more">
+            <summary>Publish a new plan version</summary>
+            <p class="muted-line">Verein uses the same prices and limits as the app and website. Publishing creates a new version; existing grants and subscriptions keep their original definition. A Stripe price is checked before linking. Publishing alone never charges a club.</p>
+            <form id="plan-form" class="toolbar plan-form" autocomplete="off">
             <label>Plan
             <select id="plan-tier" class="text-input" aria-label="Plan tier">
               <option value="PRO">Verein (PRO)</option>
@@ -387,27 +424,9 @@
             </label>
             <button class="pill" id="plan-publish" type="submit" disabled>Publish plan version</button>
           </form>
-          <p class="muted-line">Without a Stripe price, a definition is available for complimentary access only. Verein pricing is fixed by the shared catalogue; Scale is a custom agreement. Six-month definitions are legacy records.</p>
-          <p class="muted-line" id="plan-feedback" role="status"></p>
-          <div class="table-wrap">
-            <table class="data-table" id="plans-table">
-              <thead>
-                <tr>
-                  <th>Tier</th>
-                  <th>Term</th>
-                  <th>Price</th>
-                  <th>Limits</th>
-                  <th>Version</th>
-                  <th>Availability</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <td colspan="6" class="placeholder">Loading...</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
+            <p class="muted-line">Without a Stripe price, a definition is available for complimentary access only. Verein pricing is fixed by the shared catalogue; Scale is a custom agreement. Six-month definitions are legacy records.</p>
+          
+          </details>
         </div>
         <div class="toolbar">
           <select id="subs-status" class="text-input">
