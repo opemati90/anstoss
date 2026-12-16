@@ -470,44 +470,8 @@ export class InvitesService {
         }
         // Adds the person straight to the club and team (personal invites, and
         // since 2026-12-15 shared player links, like a group-chat link).
-        const activate = async () => {
-          if (current.role === TeamRole.PLAYER) {
-            await this.requireEntitlements().assertCanActivatePlayer(current.clubId, userId, tx)
-          }
-          await tx.membership.upsert({
-            where: { userId_clubId: { userId, clubId: current.clubId } },
-            create: { userId, clubId: current.clubId, role: MembershipRole.PLAYER },
-            update: {},
-          })
-          await tx.teamAccess.upsert({
-            where: {
-              teamId_userId_role: { teamId: current.teamId, userId, role: current.role },
-            },
-            create: {
-              clubId: current.clubId,
-              teamId: current.teamId,
-              userId,
-              role: current.role,
-              phase: TeamAccessPhase.FULL,
-              status: TeamAccessStatus.ACTIVE,
-            },
-            update: {
-              phase: TeamAccessPhase.FULL,
-              status: TeamAccessStatus.ACTIVE,
-              // A permanent place replaces any earlier loan on this team.
-              loanedFromTeamId: null,
-              loanStartDate: null,
-              loanEndDate: null,
-            },
-          })
-          if (current.role === TeamRole.PLAYER) {
-            await tx.teamMember.upsert({
-              where: { teamId_userId: { teamId: current.teamId, userId } },
-              create: { teamId: current.teamId, userId },
-              update: { operationalStatus: 'ACTIVE' },
-            })
-          }
-        }
+        const activate = () =>
+          this.activateOnTeam(tx, current.clubId, current.teamId, userId, current.role as TeamRole)
         if (current.type === 'IDENTITY_BOUND') {
           if (current.role === TeamRole.PLAYER && !user.dateOfBirth) {
             throw new BadRequestException('Date of birth is required to join as a player')
@@ -649,6 +613,133 @@ export class InvitesService {
       await this.notifyAdminsOfNewMember(campaign.clubId, campaign.team?.displayName || campaign.team?.name || campaign.club.name, userId, campaign.teamId)
     }
     return outcome
+  }
+
+  /** Puts a person on a team right away: club membership, team access and, for players, the squad row. */
+  private async activateOnTeam(
+    tx: any,
+    clubId: string,
+    teamId: string,
+    userId: string,
+    role: TeamRole,
+  ) {
+    if (role === TeamRole.PLAYER) {
+      await this.requireEntitlements().assertCanActivatePlayer(clubId, userId, tx)
+    }
+    await tx.membership.upsert({
+      where: { userId_clubId: { userId, clubId: clubId } },
+      create: { userId, clubId: clubId, role: MembershipRole.PLAYER },
+      update: {},
+    })
+    await tx.teamAccess.upsert({
+      where: {
+        teamId_userId_role: { teamId: teamId, userId, role: role },
+      },
+      create: {
+        clubId: clubId,
+        teamId: teamId,
+        userId,
+        role: role,
+        phase: TeamAccessPhase.FULL,
+        status: TeamAccessStatus.ACTIVE,
+      },
+      update: {
+        phase: TeamAccessPhase.FULL,
+        status: TeamAccessStatus.ACTIVE,
+        // A permanent place replaces any earlier loan on this team.
+        loanedFromTeamId: null,
+        loanStartDate: null,
+        loanEndDate: null,
+      },
+    })
+    if (role === TeamRole.PLAYER) {
+      await tx.teamMember.upsert({
+        where: { teamId_userId: { teamId: teamId, userId } },
+        create: { teamId: teamId, userId },
+        update: { operationalStatus: 'ACTIVE' },
+      })
+    }
+  }
+
+  /**
+   * A typed team code works like the shared player link: a player aged 16 or
+   * over is in at once and the club admins are told. Returns null when the
+   * person must go through the request and guardian-consent path instead.
+   */
+  async joinTeamWithCode(
+    userId: string,
+    team: { id: string; clubId: string },
+  ): Promise<{ status: 'ACTIVE'; clubId: string; teamId: string } | null> {
+    const outcome = await tenantContext.run({ clubId: team.clubId, userId }, () =>
+      this.prisma.$transaction(async (tx) => {
+        await this.lockActiveUsers(tx, [userId])
+        const user = await tx.user.findUnique({
+          where: { id: userId },
+          select: { dateOfBirth: true },
+        })
+        if (!user?.dateOfBirth || getAge(user.dateOfBirth) < 16) return null
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`join-request-user:${team.clubId}:${userId}`}))`
+        const request = await tx.joinRequest.findUnique({
+          where: { clubId_userId: { clubId: team.clubId, userId } },
+        })
+        // Only someone the club has never decided on, or already approved, is
+        // let in by the code. Pending, declined or withdrawn requests stay on
+        // the request path, so a decision by the admins is never overridden.
+        if (request && request.status !== 'APPROVED') return null
+        // Staff keep their own roles; they never become squad players by code.
+        const membership = await tx.membership.findUnique({
+          where: { userId_clubId: { userId, clubId: team.clubId } },
+          select: { role: true },
+        })
+        if (membership && membership.role !== MembershipRole.PLAYER) return null
+        // Anyone who already has a place on this team (removed, on trial,
+        // loaned, staff) keeps going through the request path. Someone who is
+        // already a full player is simply told they are in, without a new
+        // admin notification.
+        const access = await tx.teamAccess.findMany({
+          where: { teamId: team.id, userId },
+          select: { role: true, status: true, phase: true, loanedFromTeamId: true },
+        })
+        if (access.length > 0) {
+          const alreadyIn = access.every(
+            (a: any) =>
+              a.role === TeamRole.PLAYER &&
+              a.status === TeamAccessStatus.ACTIVE &&
+              a.phase === TeamAccessPhase.FULL &&
+              !a.loanedFromTeamId,
+          )
+          return alreadyIn
+            ? { status: 'ACTIVE' as const, clubId: team.clubId, teamId: team.id, created: false }
+            : null
+        }
+        await this.activateOnTeam(tx, team.clubId, team.id, userId, TeamRole.PLAYER)
+        await tx.auditLog.create({
+          data: {
+            clubId: team.clubId,
+            type: 'team_code.joined',
+            actorType: 'user',
+            actorId: userId,
+            actorLabel: null,
+            summary: 'Player joined with the team code',
+            metadata: { teamId: team.id },
+          },
+        })
+        return { status: 'ACTIVE' as const, clubId: team.clubId, teamId: team.id, created: true }
+      }),
+    )
+    if (outcome?.created) {
+      const info = await this.prisma.team.findUnique({
+        where: { id: team.id },
+        select: { name: true, displayName: true, club: { select: { name: true } } },
+      })
+      await this.notifyAdminsOfNewMember(
+        team.clubId,
+        info?.displayName || info?.name || info?.club.name || '',
+        userId,
+        team.id,
+      ).catch(() => undefined)
+    }
+    return outcome ? { status: outcome.status, clubId: outcome.clubId, teamId: outcome.teamId } : null
   }
 
   private async notifyAdminsOfJoinRequest(clubId: string, clubName: string, userId: string, requestId: string) {

@@ -56,7 +56,7 @@ export function buildJoinProfilePatch(
 }
 
 /** The one server call that turns a choice on Verein finden into a request. */
-export async function sendJoinRequest(role: JoinRole, target: JoinTarget): Promise<void> {
+export async function sendJoinRequest(role: JoinRole, target: JoinTarget): Promise<'ACTIVE' | 'PENDING'> {
   const coachRole: CoachTeamRole = target.coachRole ?? 'ASSISTANT_COACH'
   // Contract keys (BACKEND_GAPS): servers without them strip them quietly.
   const extras = {
@@ -66,7 +66,8 @@ export async function sendJoinRequest(role: JoinRole, target: JoinTarget): Promi
       : {}),
   }
   if (target.joinCode && (role === 'PLAYER' || role === 'COACH')) {
-    await api('/onboarding/join-team', {
+    // A player aged 16 or over is in at once; everyone else waits for a yes.
+    const result = await api<{ status?: string } | null>('/onboarding/join-team', {
       method: 'POST',
       body: {
         joinCode: target.joinCode,
@@ -75,7 +76,7 @@ export async function sendJoinRequest(role: JoinRole, target: JoinTarget): Promi
         ...extras,
       },
     })
-    return
+    return result?.status === 'ACTIVE' ? 'ACTIVE' : 'PENDING'
   }
   const clubPath = `/clubs/${encodeURIComponent(target.clubId)}`
   if (role === 'COACH') {
@@ -89,19 +90,20 @@ export async function sendJoinRequest(role: JoinRole, target: JoinTarget): Promi
         ...extras,
       },
     })
-    return
+    return 'PENDING'
   }
   if (role === 'ADMIN') {
     await api(`${clubPath}/staff-access-requests`, {
       method: 'POST',
       body: { desiredRole: 'ADMIN', requestedTeamIds: [], teamRoles: [], ...extras },
     })
-    return
+    return 'PENDING'
   }
   await api(`${clubPath}/join-requests`, {
     method: 'POST',
     body: { role, ...(target.teamId ? { teamId: target.teamId } : {}), ...extras },
   })
+  return 'PENDING'
 }
 
 export async function submitJoin(
@@ -109,14 +111,14 @@ export async function submitJoin(
   target: JoinTarget,
   currentRegistrationRole: string | null | undefined,
   options: { hasMemberships: boolean } = { hasMemberships: false },
-): Promise<void> {
+): Promise<'ACTIVE' | 'PENDING'> {
   // A role in another club must not rewrite the established account role.
   // The target request carries the requested membership role independently.
   const patch = options.hasMemberships ? {} : buildJoinProfilePatch(role, currentRegistrationRole)
   if (Object.keys(patch).length > 0) {
     await api('/me', { method: 'PATCH', body: patch })
   }
-  await sendJoinRequest(role, target)
+  return sendJoinRequest(role, target)
 }
 
 /** i18n key for a failed request, specific where the server tells us why. */

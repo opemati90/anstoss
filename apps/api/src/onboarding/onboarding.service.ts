@@ -12,6 +12,7 @@ import { AGE_GATE, ParentalConsentStatus } from '@anstoss/shared'
 import { JoinRequestsService } from '../clubs/join-requests.service'
 import { JOIN_CODE_LENGTH } from '../teams/team-join-code.util'
 import { ClubActivationService } from '../club-activation/club-activation.service'
+import { InvitesService } from '../invites/invites.service'
 
 export type PendingClaim = {
   slotId: string
@@ -40,6 +41,7 @@ export class OnboardingService {
     private readonly channelsService: ChannelsService,
     @Optional() private readonly joinRequestsService?: JoinRequestsService,
     @Optional() private readonly clubActivationService?: ClubActivationService,
+    @Optional() private readonly invitesService?: InvitesService,
   ) {}
 
   /**
@@ -201,8 +203,9 @@ export class OnboardingService {
     })
   }
 
-  /** Shared codes never grant access. Players create a manager-reviewed join
-   * request; coaches create an inert staff claim for a club owner/admin.
+  /** A typed team code adds a player aged 16 or over at once; younger players
+   * create a request that needs guardian consent. Coaches create an inert
+   * staff claim for a club owner/admin.
    */
   async joinTeamByCode(
     userId: string,
@@ -236,6 +239,10 @@ export class OnboardingService {
         select: { id: true, clubId: true },
       })
       if (!team) throw new NotFoundException('Team not found for this code')
+      // 16 and over: in at once, like the shared player link. Under 16 keeps
+      // the request and guardian-consent path.
+      const joined = await this.invitesService?.joinTeamWithCode(userId, team)
+      if (joined) return joined
       await this.joinRequestsService.create(userId, team.clubId, {
         teamId: team.id,
         role: 'PLAYER',

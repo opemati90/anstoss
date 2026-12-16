@@ -294,7 +294,7 @@ export default function ClubSearchScreen() {
     setBusy(true)
     setError(null)
     try {
-      await submitJoin('PLAYER', {
+      const joined = await submitJoin('PLAYER', {
         clubId: target.clubId,
         teamId: target.teamId,
         joinCode: target.joinCode,
@@ -304,7 +304,7 @@ export default function ClubSearchScreen() {
       // turn an accepted request into a retry/409 loop. The pending screen
       // fetches its own authoritative request and can recover independently.
       await refreshUser(undefined, { throwOnError: true }).catch(() => undefined)
-      router.replace(isMember ? '/' : '/(auth)/request-pending')
+      router.replace(isMember || joined === 'ACTIVE' ? '/' : '/(auth)/request-pending')
     } catch (err) {
       if (!onExpired(err)) setError(t(joinErrorKey(err)))
     } finally {

@@ -37,6 +37,53 @@ describe('OnboardingService secure team-code join', () => {
     expect(prisma.teamAccess.create).not.toHaveBeenCalled()
   })
 
+  it('adds a 16+ player straight to the team when the team code is typed', async () => {
+    const prisma = {
+      team: { findUnique: jest.fn().mockResolvedValue({ id: 'team-1', clubId: 'club-1' }) },
+      user: { findUnique: jest.fn().mockResolvedValue({ dateOfBirth: new Date('2000-04-02') }) },
+    }
+    const joinRequests = { create: jest.fn() }
+    const invites = {
+      joinTeamWithCode: jest
+        .fn()
+        .mockResolvedValue({ status: 'ACTIVE', clubId: 'club-1', teamId: 'team-1' }),
+    }
+    const service = new OnboardingService(
+      prisma as never,
+      {} as never,
+      joinRequests as never,
+      undefined,
+      invites as never,
+    )
+
+    await expect(
+      service.joinTeamByCode('user-1', { joinCode: 'AB23XC45ZK', role: 'PLAYER' }),
+    ).resolves.toEqual({ status: 'ACTIVE', clubId: 'club-1', teamId: 'team-1' })
+    expect(invites.joinTeamWithCode).toHaveBeenCalledWith('user-1', { id: 'team-1', clubId: 'club-1' })
+    expect(joinRequests.create).not.toHaveBeenCalled()
+  })
+
+  it('keeps the request and consent path when the code join is not allowed (under 16 or declined)', async () => {
+    const prisma = {
+      team: { findUnique: jest.fn().mockResolvedValue({ id: 'team-1', clubId: 'club-1' }) },
+      user: { findUnique: jest.fn().mockResolvedValue({ dateOfBirth: new Date('2012-04-02') }) },
+    }
+    const joinRequests = { create: jest.fn().mockResolvedValue({ id: 'request-1' }) }
+    const invites = { joinTeamWithCode: jest.fn().mockResolvedValue(null) }
+    const service = new OnboardingService(
+      prisma as never,
+      {} as never,
+      joinRequests as never,
+      undefined,
+      invites as never,
+    )
+
+    await expect(
+      service.joinTeamByCode('user-1', { joinCode: 'AB23XC45ZK', role: 'PLAYER' }),
+    ).resolves.toEqual({ clubId: 'club-1', teamId: 'team-1', status: 'PENDING' })
+    expect(joinRequests.create).toHaveBeenCalled()
+  })
+
   // Onboarding revamp: adults may skip the DOB (16+ declaration), players may not.
   it('refuses a player team-code join without a date of birth', async () => {
     const prisma = {
