@@ -137,6 +137,15 @@ const actor: PlatformAdminActor = { id: null, email: 'ops@anstoss.io', name: 'Op
     expect(await db.membership.count({ where: { clubId, userId: ids.newbie } })).toBe(0)
   })
 
+  it('does not add someone under 16 or without a birth date by email', async () => {
+    await db.user.update({ where: { id: ids.newbie }, data: { dateOfBirth: new Date(Date.now() - 14 * 365.25 * 86400000) } })
+    await expect(service.addMember(clubId, { email: `${p}-newbie@example.com`, role: 'PLAYER', teamId }, actor)).rejects.toMatchObject({ response: { code: 'NEEDS_CONSENT_FLOW' } })
+    await db.user.update({ where: { id: ids.newbie }, data: { dateOfBirth: null } })
+    await expect(service.addMember(clubId, { email: `${p}-newbie@example.com`, role: 'COACH' }, actor)).rejects.toMatchObject({ response: { code: 'NEEDS_CONSENT_FLOW' } })
+    expect(await db.membership.count({ where: { clubId, userId: ids.newbie } })).toBe(0)
+    await db.user.update({ where: { id: ids.newbie }, data: { dateOfBirth: new Date('1990-01-01') } })
+  })
+
   it('does not add a player when the seat limit says no', async () => {
     entitlements.assertCanActivatePlayer.mockRejectedValueOnce(new Error('seat limit'))
     await expect(service.addMember(clubId, { email: `${p}-newbie@example.com`, role: 'PLAYER' }, actor)).rejects.toThrow('seat limit')

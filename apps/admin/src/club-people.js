@@ -142,7 +142,7 @@ function createClubPeople(root, fetchAdmin) {
     const controls = owner
       ? '<span class="badge">Owner</span>'
       : confirming
-        ? `<span class="people-confirm">Remove ${who(m)} from this club?</span>
+        ? `<span class="people-confirm">Remove ${who(m)} from this club? This permanently deletes their RSVPs, documents and consent records.</span>
            <button class="pill pill--danger" type="button" data-remove-yes="${escape(m.userId)}">Yes, remove</button>
            <button class="pill" type="button" data-remove-no>Cancel</button>`
         : `<label class="people-role"><span class="visually-hidden">Role for ${who(m)}</span><select class="text-input" data-role-for="${escape(m.userId)}">${roleOptions}</select></label>
@@ -238,7 +238,8 @@ function createClubPeople(root, fetchAdmin) {
   }
 
   async function refreshAfterAction(message) {
-    await Promise.all([loadClubs(), loadDetail(message)])
+    await loadClubs()
+    await loadDetail(message)
   }
 
   const base = () => `/admin/clubs/${encodeURIComponent(state.selected)}`
@@ -283,7 +284,12 @@ function createClubPeople(root, fetchAdmin) {
   detail.addEventListener('input', (event) => {
     if (!event.target.matches('[data-filter]')) return
     state.filter = event.target.value
-    renderDetail()
+    const block = detail.querySelector('.people-members')
+    if (!block || !state.detail) return
+    const list = document.createElement('div')
+    list.innerHTML = peopleBlock(state.detail)
+    block.querySelectorAll('.people-group, .people-rows, .lede').forEach((node) => node.remove())
+    list.querySelectorAll('.people-group, .people-rows, .lede').forEach((node) => block.appendChild(node))
   })
 
   detail.addEventListener('submit', (event) => {

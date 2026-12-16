@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common'
 import { EventEmitter2 } from '@nestjs/event-emitter'
 import { MembershipRole, Prisma, TeamRole } from '@prisma/client'
+import { getAge } from '../auth/age-gate.service'
 import type {
   AdminAddMemberInput,
   AdminClubOverviewQuery,
@@ -263,12 +264,20 @@ export class AdminPeopleService {
     if (!club) throw new NotFoundException('Club not found')
     const user = await this.prisma.user.findFirst({
       where: { email: { equals: input.email, mode: 'insensitive' }, deletedAt: null },
-      select: { id: true, name: true },
+      select: { id: true, name: true, dateOfBirth: true },
     })
     if (!user) {
       throw new NotFoundException({ code: 'NO_ACCOUNT', message: 'No account with that email yet. Send them the club invite link instead.' })
     }
     const role = input.role as MembershipRole
+    // Under-16s need a parent's consent for their team, which only the in-app
+    // join flow collects. Adding by email would skip it, so it is adults only.
+    if ((role === MembershipRole.PLAYER || role === MembershipRole.COACH) && (!user.dateOfBirth || getAge(user.dateOfBirth) < 16)) {
+      throw new BadRequestException({
+        code: 'NEEDS_CONSENT_FLOW',
+        message: 'This person is under 16 or has no birth date on file. They join with the club invite link so a parent can approve.',
+      })
+    }
     const teamRole = role === MembershipRole.COACH ? TeamRole.ASSISTANT_COACH : role === MembershipRole.PARENT ? TeamRole.PARENT : TeamRole.PLAYER
     if (role === MembershipRole.PARENT && input.teamId) {
       throw new BadRequestException('Parents are linked to a child, not added to a team here')
