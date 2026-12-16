@@ -279,6 +279,8 @@ export function ChatScreen({
       }),
     [i18n.language, isDm, messages, t, unreadOnOpen, userId],
   )
+  const rowsRef = useRef(rows)
+  rowsRef.current = rows
 
   const onAtBottomChange = useCallback((bottom: boolean) => {
     setAtBottom((prev) => (prev === bottom ? prev : bottom))
@@ -306,23 +308,28 @@ export function ChatScreen({
 
   // Push tap on a reaction/reply: once history is in, scroll to that message.
   // If it is older than the first page, page back a few times to find it.
-  const focusedRef = useRef<string | null>(null)
-  const focusPagesRef = useRef(0)
+  // One target gets at most 16 pages over the screen's life, so a reconnect
+  // mid-search can still finish but an unreachable target stops for good.
+  // The jump happens once: later refreshes (focus, foreground, reconnect)
+  // never pull the reader back.
+  const focusRef = useRef<{ id: string; pages: number; jumped: boolean } | null>(null)
   useEffect(() => {
     if (!focusMessageId || !historyLoaded) return
+    if (focusRef.current?.id !== focusMessageId) {
+      focusRef.current = { id: focusMessageId, pages: 0, jumped: false }
+    }
+    const state = focusRef.current
+    if (state.jumped) return
     const found = rows.some((row) => row.type === 'message' && row.message.id === focusMessageId)
-    // Fresh history can replace cached rows and drop the target: look again.
-    if (!found && focusedRef.current === focusMessageId) focusedRef.current = null
-    if (focusedRef.current === focusMessageId) return
     if (found) {
       const timer = setTimeout(() => {
-        focusedRef.current = focusMessageId
+        state.jumped = true
         jumpTo(focusMessageId)
       }, 450)
       return () => clearTimeout(timer)
     }
-    if (hasMore && !loadingHistory && focusPagesRef.current < 8) {
-      focusPagesRef.current += 1
+    if (hasMore && !loadingHistory && state.pages < 16) {
+      state.pages += 1
       loadMore()
     }
   }, [focusMessageId, hasMore, historyLoaded, jumpTo, loadMore, loadingHistory, rows])
@@ -689,7 +696,19 @@ export function ChatScreen({
                 offset: info.averageItemLength * info.index,
                 animated: false,
               })
-              setTimeout(() => listRef.current?.scrollToIndex({ index: info.index, viewPosition: 0.5 }), 120)
+              // The list may be replaced (fresh history) before the retry:
+              // look the same message up again rather than reuse the index,
+              // which could be out of range (throws) or another message.
+              const row = rowsRef.current[info.index]
+              const messageId = row?.type === 'message' ? row.message.id : null
+              setTimeout(() => {
+                const current = rowsRef.current
+                const index = messageId
+                  ? current.findIndex((r) => r.type === 'message' && r.message.id === messageId)
+                  : info.index
+                if (index < 0 || index >= current.length) return
+                listRef.current?.scrollToIndex({ index, viewPosition: 0.5 })
+              }, 120)
             }}
             testID="chat-thread"
           />
