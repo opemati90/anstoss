@@ -510,6 +510,32 @@ export const adminDirectoryQuerySchema = z.object({
 })
 export type AdminDirectoryQuery = z.infer<typeof adminDirectoryQuerySchema>
 
+/** Platform-console club overview: one row per club with its onboarding state. */
+export const adminClubOverviewQuerySchema = z.object({
+  search: z.string().trim().max(120).default(''),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+  offset: z.coerce.number().int().min(0).max(1000000).default(0),
+})
+export type AdminClubOverviewQuery = z.infer<typeof adminClubOverviewQuerySchema>
+
+/** Platform-console member actions. The club owner can never be targeted. */
+export const adminSetMemberRoleSchema = z.object({
+  role: z.enum(['ADMIN', 'COACH', 'PLAYER', 'PARENT']),
+})
+export const adminAddMemberSchema = z.object({
+  email: z.string().trim().toLowerCase().email().max(254),
+  role: z.enum(['PLAYER', 'COACH', 'PARENT']).default('PLAYER'),
+  teamId: z.string().min(1).max(100).optional(),
+})
+export const adminJoinDecisionSchema = z.object({
+  decision: z.enum(['APPROVE', 'REJECT']),
+  revision: z.number().int().positive(),
+  reason: z.string().trim().max(500).optional(),
+})
+export type AdminSetMemberRoleInput = z.infer<typeof adminSetMemberRoleSchema>
+export type AdminAddMemberInput = z.infer<typeof adminAddMemberSchema>
+export type AdminJoinDecisionInput = z.infer<typeof adminJoinDecisionSchema>
+
 export const unregisterPushTokenSchema = z.object({
   token: expoPushTokenSchema,
   registration: pushRegistrationLeaseSchema.optional(),

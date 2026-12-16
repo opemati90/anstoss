@@ -33,6 +33,9 @@ import { resolveLocale } from '../i18n/translations'
 import { sendEmail } from '../email/mailer'
 import { buildAufnahmeGuardianEmail } from './aufnahme-guardian-email'
 
+/** A platform admin acting on a club's behalf; `label` is written to the audit log. */
+export type PlatformReviewer = { label: string }
+
 @Injectable()
 export class JoinRequestsService {
   constructor(
@@ -342,9 +345,12 @@ export class JoinRequestsService {
   async approve(
     clubId: string,
     requestId: string,
-    reviewerId: string,
+    reviewer: string | PlatformReviewer,
     _input: ReviewJoinRequestInput,
   ) {
+    // A platform admin decides on behalf of the platform, not as a club member.
+    const platform = typeof reviewer === 'string' ? null : reviewer
+    const reviewerId = typeof reviewer === 'string' ? reviewer : null
     const request = await this.prisma.$transaction(async (tx) => {
       let request = await tx.joinRequest.findFirst({
         where: {
@@ -464,7 +470,7 @@ export class JoinRequestsService {
       // All player-activation paths acquire the club quota lock before
       // Membership rows. Preserve that global order to avoid a quota ↔
       // membership deadlock with invite redemption.
-      await this.assertReviewerCanDecide(tx, clubId, reviewerId, request.userId)
+      if (reviewerId) await this.assertReviewerCanDecide(tx, clubId, reviewerId, request.userId)
       const claimed = await tx.joinRequest.updateMany({
         where: {
           id: requestId,
@@ -567,9 +573,9 @@ export class JoinRequestsService {
         data: {
           clubId,
           type: 'join_request.approved',
-          actorType: 'user',
+          actorType: platform ? 'admin' : 'user',
           actorId: reviewerId,
-          actorLabel: null,
+          actorLabel: platform?.label ?? null,
           summary: `Approved join request ${requestId}`,
           metadata: { requestId, userId: request.userId, teamId: request.teamId },
         },
@@ -596,9 +602,11 @@ export class JoinRequestsService {
   async reject(
     clubId: string,
     requestId: string,
-    reviewerId: string,
+    reviewer: string | PlatformReviewer,
     input: ReviewJoinRequestInput,
   ) {
+    const platform = typeof reviewer === 'string' ? null : reviewer
+    const reviewerId = typeof reviewer === 'string' ? reviewer : null
     const request = await this.prisma.$transaction(async (tx) => {
       await this.lockJoinRequest(tx, requestId)
       const request = await tx.joinRequest.findFirst({
@@ -610,7 +618,7 @@ export class JoinRequestsService {
         },
       })
       if (!request) throw new NotFoundException('Join request not found or already reviewed')
-      await this.assertReviewerCanDecide(tx, clubId, reviewerId)
+      if (reviewerId) await this.assertReviewerCanDecide(tx, clubId, reviewerId)
       const updated = await tx.joinRequest.updateMany({
         where: {
           id: request.id,
@@ -653,9 +661,9 @@ export class JoinRequestsService {
         data: {
           clubId,
           type: 'join_request.rejected',
-          actorType: 'user',
+          actorType: platform ? 'admin' : 'user',
           actorId: reviewerId,
-          actorLabel: null,
+          actorLabel: platform?.label ?? null,
           summary: `Rejected join request ${requestId}${input.reason ? `: ${input.reason}` : ''}`,
           metadata: { requestId, userId: request.userId, reason: input.reason ?? null },
         },

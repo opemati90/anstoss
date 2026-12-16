@@ -2,6 +2,9 @@ import { Module } from '@nestjs/common'
 import { AuditModule } from '../audit/audit.module'
 import { PushModule } from '../push/push.module'
 import { AssetsModule } from '../assets/assets.module'
+import { BillingModule } from '../billing/billing.module'
+import { ClubsModule } from '../clubs/clubs.module'
+import { AdminPeopleService } from './admin-people.service'
 import { AdminAuthController } from './admin-auth.controller'
 import { AdminAuthService } from './admin-auth.service'
 import { AdminController } from './admin.controller'
@@ -14,7 +17,7 @@ import { InternalAdminGuard } from './internal-admin.guard'
 import { PlatformAdminGuard } from './platform-admin.guard'
 
 @Module({
-  imports: [AuditModule, PushModule, AssetsModule],
+  imports: [AuditModule, PushModule, AssetsModule, ClubsModule, BillingModule],
   controllers: [AdminController, AdminAuthController],
   // InternalAdminGuard is kept for backward compatibility; new routes
   // should use PlatformAdminGuard which accepts both the DB flag and the
@@ -22,6 +25,7 @@ import { PlatformAdminGuard } from './platform-admin.guard'
   providers: [
     AdminAuthService,
     AdminService,
+    AdminPeopleService,
     BroadcastsService,
     FeatureFlagsService,
     ModerationService,

@@ -352,6 +352,46 @@ export class ClubsService {
   }
 
   /**
+   * Removal by a platform admin (not a club member). Same rule and the same
+   * cleanup as removeMemberFromClub: an owner is never removed, and everything
+   * the person had in the club goes with them. Audited.
+   */
+  async removeMemberAsPlatformAdmin(
+    clubId: string,
+    targetUserId: string,
+    actor: { id: string | null; label: string },
+  ): Promise<{ removed: boolean }> {
+    await tenantContext.run({ clubId, userId: actor.id ?? 'platform-admin' }, () =>
+      this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${targetUserId}))`
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`owner:${clubId}`}))`
+        const target = await tx.membership.findUnique({
+          where: { userId_clubId: { userId: targetUserId, clubId } },
+          select: { role: true, user: { select: { name: true } } },
+        })
+        if (!target) throw new NotFoundException('That member is not in this club')
+        if (target.role === MembershipRole.OWNER) {
+          throw new ForbiddenException('An owner cannot be removed. Transfer ownership first.')
+        }
+        await this.purgeFromClubInTransaction(tx, targetUserId, clubId)
+        await tx.auditLog.create({
+          data: {
+            clubId,
+            type: 'platform_admin.member_removed',
+            actorType: 'admin',
+            actorId: actor.id,
+            actorLabel: actor.label,
+            summary: `Removed ${target.user.name ?? targetUserId} (${target.role}) from the club`,
+            metadata: { userId: targetUserId, role: target.role },
+          },
+        })
+      }),
+    )
+    this.eventEmitter?.emit('realtime.access.changed', { userId: targetUserId })
+    return { removed: true }
+  }
+
+  /**
    * Delete every club-scoped relationship for a user in one transaction:
    * channel memberships (all of the club's channels), team access + roster
    * rows, pending join requests, and the membership itself. Shared by

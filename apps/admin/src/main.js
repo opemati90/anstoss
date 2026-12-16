@@ -203,7 +203,7 @@ const SECTION_LOADERS = {
   overview: loadOverview,
   clubs: loadClubs,
   teams: () => loadDirectory('teams'),
-  players: () => loadDirectory('players'),
+  players: loadClubPeople,
   users: loadUsers,
   subscriptions: loadSubscriptions,
   revenue: loadRevenue,
@@ -895,6 +895,12 @@ function bindUsers() {
 async function loadUsers() {
   await loadDirectory('users')
   await loadPlatformAdmins()
+}
+
+let clubPeople
+function loadClubPeople() {
+  if (!clubPeople) clubPeople = createClubPeople(document.getElementById('players-directory'), adminFetch)
+  return clubPeople.loadRoute()
 }
 
 const directories = new Map()

@@ -10,9 +10,17 @@ import {
   Query,
   UseGuards,
 } from '@nestjs/common'
-import { adminDirectoryQuerySchema, supportActionSchema } from '@anstoss/shared'
+import {
+  adminAddMemberSchema,
+  adminClubOverviewQuerySchema,
+  adminDirectoryQuerySchema,
+  adminJoinDecisionSchema,
+  adminSetMemberRoleSchema,
+  supportActionSchema,
+} from '@anstoss/shared'
 import { CurrentUser } from '../auth/user.decorator'
 import { AdminService } from './admin.service'
+import { AdminPeopleService } from './admin-people.service'
 import { AuditService } from '../audit/audit.service'
 import { AdminAuthService } from './admin-auth.service'
 import { BroadcastsService } from './broadcasts.service'
@@ -28,6 +36,7 @@ import { type PlatformAdminRequestUser, toPlatformAdminActor } from './platform-
 export class AdminController {
   constructor(
     private readonly adminService: AdminService,
+    private readonly peopleService: AdminPeopleService,
     private readonly adminAuthService: AdminAuthService,
     private readonly auditService: AuditService,
     private readonly broadcastsService: BroadcastsService,
@@ -82,6 +91,62 @@ export class AdminController {
     const parsed = adminDirectoryQuerySchema.safeParse(query)
     if (!parsed.success) throw new BadRequestException('Invalid directory filters')
     return this.adminService.directory(parsed.data)
+  }
+
+  /** Clubs with the numbers that say whether each one is set up. */
+  @Get('club-overview')
+  async clubOverview(@Query() query: Record<string, unknown>) {
+    const parsed = adminClubOverviewQuerySchema.safeParse(query)
+    if (!parsed.success) throw new BadRequestException('Invalid club filters')
+    return this.peopleService.clubOverview(parsed.data)
+  }
+
+  /** One club: its people, who is waiting to join, teams and live invite links. */
+  @Get('clubs/:clubId/people')
+  async clubPeople(@Param('clubId') clubId: string) {
+    return this.peopleService.clubPeople(clubId)
+  }
+
+  @Post('clubs/:clubId/members/:userId/role')
+  @RateLimit('write')
+  async setMemberRole(
+    @CurrentUser() user: PlatformAdminRequestUser,
+    @Param('clubId') clubId: string,
+    @Param('userId') userId: string,
+    @Body() body: unknown,
+  ) {
+    return this.peopleService.changeMemberRole(clubId, userId, adminSetMemberRoleSchema.parse(body), toPlatformAdminActor(user))
+  }
+
+  @Delete('clubs/:clubId/members/:userId')
+  @RateLimit('write')
+  async removeMember(
+    @CurrentUser() user: PlatformAdminRequestUser,
+    @Param('clubId') clubId: string,
+    @Param('userId') userId: string,
+  ) {
+    return this.peopleService.removeMember(clubId, userId, toPlatformAdminActor(user))
+  }
+
+  @Post('clubs/:clubId/members')
+  @RateLimit('write')
+  async addMember(
+    @CurrentUser() user: PlatformAdminRequestUser,
+    @Param('clubId') clubId: string,
+    @Body() body: unknown,
+  ) {
+    return this.peopleService.addMember(clubId, adminAddMemberSchema.parse(body), toPlatformAdminActor(user))
+  }
+
+  @Post('clubs/:clubId/join-requests/:requestId/decision')
+  @RateLimit('write')
+  async decideJoinRequest(
+    @CurrentUser() user: PlatformAdminRequestUser,
+    @Param('clubId') clubId: string,
+    @Param('requestId') requestId: string,
+    @Body() body: unknown,
+  ) {
+    return this.peopleService.decideJoinRequest(clubId, requestId, adminJoinDecisionSchema.parse(body), toPlatformAdminActor(user))
   }
 
   @Get('platform-admins')
