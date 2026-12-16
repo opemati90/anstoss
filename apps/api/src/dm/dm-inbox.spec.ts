@@ -83,6 +83,12 @@ describe('DmService.listConversations unread', () => {
     expect(row.lastMessage?.senderName).toBe('Tim Weber')
     // Peer left the club: history stays, writing does not.
     expect(row.peerIsMember).toBe(false)
+    // Opening a profile without writing must not put a conversation in the list.
+    expect(prisma.conversationParticipant.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { userId: 'me', conversation: { clubId: 'club-1', messages: { some: {} } } },
+      }),
+    )
   })
 })
 

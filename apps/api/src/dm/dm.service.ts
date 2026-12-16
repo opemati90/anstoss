@@ -101,7 +101,9 @@ export class DmService {
     const participations = await this.prisma.conversationParticipant.findMany({
       where: {
         userId,
-        conversation: { clubId },
+        // Opening someone's profile creates an empty conversation; it only
+        // shows in the list once a message has been sent.
+        conversation: { clubId, messages: { some: {} } },
       },
       include: {
         conversation: {
